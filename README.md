@@ -2,6 +2,8 @@
 
 前端项目脚手架 CLI：初始化新项目、增强现有项目，并管理开发工具、Skills、MCP 与框架规则（Vue / React / Next.js + TypeScript）。
 
+完整使用说明见 [fe-kit CLI 操作手册](docs/fe-kit-cli-operation-manual.md)。
+
 ## 当前重要变更
 
 - **TSLint 已移除**：TSLint 早在 2019 年即被官方废弃，fe-kit 不再提供 TSLint 选项与生成器。请使用 ESLint + `typescript-eslint`（已为默认）。
