@@ -282,7 +282,7 @@ async function generateCommitlint(root: string, stack: StackDetection): Promise<
   await fs.writeFile(path.join(root, '.husky', 'commit-msg'), hookContent, 'utf-8');
 
   if (!stack.hasGit) {
-    logger.warn('No .git directory detected — commitlint hooks will activate after git init.');
+    logger.warn('No .git directory detected; commitlint hooks will activate after git init.');
   }
 
   logger.success('commitlint + husky generated');

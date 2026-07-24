@@ -12,8 +12,10 @@ import { updateFeKitMeta } from '../generators/fe-kit-meta-generator.js';
 import { generateQualityTooling } from '../generators/quality-generator.js';
 import { applyAdapters } from '../core/apply-adapters.js';
 import { logger } from '../utils/index.js';
+import { DEV_TOOL_LABELS } from '../constants/tools.js';
 
 export async function enhanceCommand(options: EnhanceCommandOptions = {}): Promise<void> {
+  logger.section('fe-kit enhance');
   logger.step('Analyzing current project...');
 
   const projectRoot = process.cwd();
@@ -39,18 +41,25 @@ export async function enhanceCommand(options: EnhanceCommandOptions = {}): Promi
   const answers = await runEnhancePrompts(stack, defaults, normalized);
   if (!answers) return;
 
-  await updateFeKitMeta(projectRoot, classicDetection ?? stack, answers);
-
   if (answers.qualityTools.length > 0) {
+    logger.section('Configure engineering');
     await generateQualityTooling(projectRoot, stack, answers.qualityTools);
   }
 
+  logger.section('Configure editors');
   await applyAdapters(projectRoot, {
     framework: stack.framework,
     ...answers,
   });
+  await updateFeKitMeta(projectRoot, classicDetection ?? stack, answers);
 
-  logger.success('Project enhanced successfully.');
+  logger.summary('Project enhanced', [
+    ['Path', projectRoot],
+    ['Stack', summarizeStack(stack)],
+    ['Editors', answers.devTools.map((tool) => DEV_TOOL_LABELS[tool]).join(', ')],
+    ['Quality', answers.qualityTools.join(', ') || 'No changes'],
+    ['Assets', `${answers.skills.length} skills, ${answers.mcpServers.length} MCP servers`],
+  ]);
 }
 
 async function toStackDetection(
@@ -62,6 +71,8 @@ async function toStackDetection(
     projectKind: 'frontend',
     framework: d.framework,
     bundler: d.bundler,
+    router: d.router,
+    stateManagement: d.stateManagement,
     hasTypeScript: d.hasTypeScript,
     hasGit: await fs.pathExists(path.join(root, '.git')),
   };

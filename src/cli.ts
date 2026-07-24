@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import { CLI_NAME, CLI_VERSION } from './constants/index.js';
 import { initCommand } from './commands/init.js';
 import { enhanceCommand } from './commands/enhance.js';
+import { logger } from './utils/logger.js';
 
 const program = new Command();
 
@@ -14,7 +15,7 @@ function parseCsvOption(value: string): string[] {
 
 program
   .name(CLI_NAME)
-  .description('Frontend project scaffold CLI — init, enhance, and manage your dev environment.')
+  .description('Frontend project scaffold CLI - init, enhance, and manage your dev environment.')
   .version(CLI_VERSION);
 
 program
@@ -41,7 +42,7 @@ program
     try {
       await initCommand(options);
     } catch (err) {
-      console.error(err);
+      reportError(err);
       process.exitCode = 1;
     }
   });
@@ -58,9 +59,17 @@ program
     try {
       await enhanceCommand(options);
     } catch (err) {
-      console.error(err);
+      reportError(err);
       process.exitCode = 1;
     }
   });
 
 program.parse();
+
+function reportError(error: unknown): void {
+  if (process.env.DEBUG) {
+    console.error(error);
+    return;
+  }
+  logger.error(error instanceof Error ? error.message : String(error));
+}

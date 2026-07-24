@@ -97,6 +97,10 @@ function toMdcContent(rule: RuleFile, globs?: string[]): string {
   return lines.join('\n');
 }
 
+function toQoderContent(rule: RuleFile): string {
+  return ['---', 'trigger: always_on', '---', '', rule.content, ''].join('\n');
+}
+
 function ruleGlobs(rule: RuleFile): string[] | undefined {
   if (rule.category === 'react') return ['**/*.{tsx,jsx,ts,js}'];
   if (rule.category === 'vue') return ['**/*.{vue,ts,js}'];
@@ -115,6 +119,32 @@ export async function writeCursorRules(
     const filename = `${rule.category}-${rule.name}.mdc`;
     await fs.writeFile(path.join(dir, filename), toMdcContent(rule, ruleGlobs(rule)), 'utf-8');
   }
+}
+
+export async function writeQoderRules(
+  projectRoot: string,
+  framework: Framework | StackFramework,
+): Promise<{ written: number; preserved: number }> {
+  const rules = await loadRuleSources(framework);
+  const dir = path.join(projectRoot, '.qoder', 'rules');
+  await fs.ensureDir(dir);
+  let written = 0;
+  let preserved = 0;
+
+  for (const rule of rules) {
+    const filePath = path.join(dir, `${rule.category}-${rule.name}.md`);
+    const content = toQoderContent(rule);
+    if (await fs.pathExists(filePath)) {
+      if ((await fs.readFile(filePath, 'utf-8')) !== content) {
+        preserved += 1;
+      }
+      continue;
+    }
+    await fs.writeFile(filePath, content, 'utf-8');
+    written += 1;
+  }
+
+  return { written, preserved };
 }
 
 export async function writeCodeBuddyRules(

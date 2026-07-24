@@ -30,14 +30,14 @@ fe-kit init
 | 1 | 项目名 | 自由填写 | — |
 | 2 | 项目路径 | 自由填写 | `./<项目名>` |
 | 3 | 框架 | `vue` / `react` / `next` | `vue` |
-| 4 | 路由 | Vue→`vue-router`，React→`react-router`，Next→`next-app-router` | 随框架固定 |
+| 4 | 路由 | 根据框架自动选择：Vue→`vue-router`，React→`react-router`，Next→`next-app-router` | 随框架固定 |
 | 5 | 状态管理 | Vue→`pinia`/`vuex`，React→`redux-toolkit`/`zustand`/`mobx`，Next→`redux-toolkit`/`zustand` | 各框架第一项 |
 | 6 | 构建工具 | Vue/React→`vite`/`webpack`/`rspack`，Next→`next` | `vite` |
-| 7 | 代码质量工具 | `eslint` `stylelint` `prettier` `editorconfig`（多选） | 全选 |
-| 8 | 开发工具适配 | `cursor` `claude-code` `vscode` `codebuddy-cn` `trae` `idea`（多选，至少一个） | `cursor` |
-| 9 | 内置 Skills | 多选，按需 | 不选 |
-| 10 | MCP 服务 | `context7` `sequential-thinking` `filesystem` `exa-search`（多选） | 不选 |
-| 11 | Feature domains | 逗号分隔，如 `auth,dashboard`（可留空） | 空 |
+| 7 | Feature domains | 逗号分隔，如 `auth,dashboard`（可留空） | 空 |
+| 8 | 代码质量工具 | `eslint` `stylelint` `prettier` `editorconfig`（多选） | 全选 |
+| 9 | 开发工具适配 | `qoder` `cursor` `claude-code` `vscode` `codebuddy-cn` `trae` `idea`（多选，至少一个） | `qoder` |
+| 10 | 内置 Skills | 仅展示与框架、路由和状态管理匹配的推荐项 | 推荐项默认选中 |
+| 11 | MCP 服务 | `context7` `sequential-thinking` `filesystem` `exa-search`（多选） | 不选 |
 
 ### 完成后生成了什么
 
@@ -52,6 +52,7 @@ fe-kit init
 
 | 编辑器 | Rules | Skills | MCP |
 |--------|-------|--------|-----|
+| Qoder | `.qoder/rules/*.md` | `.qoder/skills/<id>/SKILL.md` | `.mcp.json` |
 | Cursor | `.cursor/rules/*.mdc` | — | `.cursor/mcp.json` |
 | Claude Code | `.claude/rules/*.md` | `.claude/skills/<id>/SKILL.md` | `.mcp.json` |
 | VS Code + Copilot | `.github/copilot-instructions.md` | — | `.vscode/mcp.json` |
@@ -72,8 +73,8 @@ fe-kit init \
   --state-management zustand \
   --bundler vite \
   --lint-tools eslint,prettier,editorconfig \
-  --dev-tools cursor,vscode \
-  --skills tdd-workflow,verification-loop \
+  --dev-tools qoder,cursor \
+  --skills design-taste-frontend,frontend-patterns \
   --mcp-servers context7,sequential-thinking \
   --feature-domains auth,dashboard \
   --package-manager pnpm \
@@ -93,8 +94,8 @@ fe-kit init \
 | `--state-management` | 状态管理 | 随框架第一项 |
 | `--bundler` | 构建工具 | `vite` |
 | `--lint-tools` | 逗号分隔质量工具 | 全选 |
-| `--dev-tools` | 逗号分隔开发工具 | `cursor` |
-| `--skills` | 逗号分隔 skill id | 空 |
+| `--dev-tools` | 逗号分隔开发工具 | `qoder` |
+| `--skills` | 逗号分隔 skill id | 按框架推荐 |
 | `--mcp-servers` | 逗号分隔 mcp id | 空 |
 | `--feature-domains` | 逗号分隔业务域 | 空 |
 | `--install` | 是否安装依赖 | `true` |
@@ -117,24 +118,24 @@ fe-kit enhance
 
 ### 自动检测阶段（无需操作）
 
-CLI 先自动识别：框架、构建工具、TypeScript 使用情况、是否有 Git。
+CLI 先自动识别：框架、路由、状态管理、构建工具、TypeScript 使用情况、是否有 Git。
 
 ### 交互步骤（4 步）
 
 | 步骤 | 问题 | 默认值 |
 |------|------|--------|
-| 1 | 要适配哪些开发工具（至少选一个） | 读取 `.fe-kit` 历史记录，无记录则 `cursor` |
+| 1 | 要适配哪些开发工具（至少选一个） | 读取 `.fe-kit` 历史记录，无记录则 `qoder` |
 | 2 | 要安装/配置哪些质量工具 | `eslint` `prettier` `editorconfig`（`stylelint` `commitlint` 默认不选） |
-| 3 | 要补充哪些 Skills | 读取 `.fe-kit` 历史记录 |
+| 3 | 要补充哪些 Skills | 优先读取 `.fe-kit` 历史记录，否则按框架推荐 |
 | 4 | 要补充哪些 MCP | 读取 `.fe-kit` 历史记录 |
 
 ### 非交互模式
 
 ```bash
 fe-kit enhance \
-  --dev-tools cursor,vscode \
+  --dev-tools qoder,cursor \
   --quality-tools eslint,prettier,editorconfig,commitlint \
-  --skills tdd-workflow \
+  --skills design-taste-frontend,frontend-patterns \
   --mcp-servers context7 \
   --yes
 ```

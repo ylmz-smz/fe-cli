@@ -1,14 +1,15 @@
 import fs from 'fs-extra';
 import path from 'node:path';
 
-/** Safely read a JSON file; returns undefined when file is missing or malformed. */
+/** Read JSON without treating malformed content as a missing file. */
 export async function readJsonSafe<T = unknown>(
   filePath: string,
 ): Promise<T | undefined> {
   try {
     return (await fs.readJson(filePath)) as T;
-  } catch {
-    return undefined;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw new Error(`Invalid JSON in ${filePath}`, { cause: error });
   }
 }
 

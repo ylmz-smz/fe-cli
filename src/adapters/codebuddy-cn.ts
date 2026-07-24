@@ -1,4 +1,4 @@
-import type { ToolAdapter, AdapterContext, SkillSelection, McpSelection } from './types.js';
+import type { ToolAdapter } from './types.js';
 import path from 'node:path';
 import { readJsonSafe, writeJsonSafe } from '../utils/fs.js';
 import { mergeConfig } from '../core/merge-config.js';
@@ -10,7 +10,7 @@ export const codebuddyCnAdapter: ToolAdapter = {
 
   async applySkills(_ctx, skills) {
     if (skills.length === 0) return;
-    logger.info('CodeBuddy: skills are applied via rules — no separate skills directory needed.');
+    logger.info('CodeBuddy: skills are applied through rules; no separate skills directory is needed.');
   },
 
   async applyMcp(ctx, mcp) {

@@ -3,12 +3,17 @@ import prompts from 'prompts';
 import type { InitAnswers } from '../types/selections.js';
 import { FRAMEWORKS, ROUTERS, STATE_MANAGERS, type Framework } from '../constants/frameworks.js';
 import { BUNDLERS_BY_FRAMEWORK } from '../constants/bundlers.js';
-import { DEV_TOOLS } from '../constants/tools.js';
+import {
+  DEFAULT_DEV_TOOL,
+  DEV_TOOL_LABELS,
+  DEV_TOOLS,
+} from '../constants/tools.js';
 import { LINT_TOOLS } from '../constants/lint.js';
-import { getSkillCatalog } from '../skills/catalog.js';
+import { getRecommendedSkillCatalog } from '../skills/catalog.js';
 import { getMcpCatalog } from '../mcp/catalog.js';
 import { normalizeFeatureDomains } from '../generators/bootstrap-generator.js';
 import type { InitPromptOptions } from '../core/cli-options.js';
+import { logger } from '../utils/logger.js';
 
 function pickFirst<T>(values: readonly T[]): T {
   return values[0];
@@ -31,8 +36,11 @@ function resolveInitAnswers(
   const bundler = options.bundler ?? (response.bundler as InitAnswers['bundler'] | undefined) ?? pickFirst(bundlers);
 
   const lintTools = options.lintTools ?? (response.lintTools as InitAnswers['lintTools'] | undefined) ?? [...LINT_TOOLS];
-  const devTools = options.devTools ?? (response.devTools as InitAnswers['devTools'] | undefined) ?? ['cursor'];
-  const skills = options.skills ?? (response.skills as string[] | undefined) ?? [];
+  const devTools = options.devTools ?? (response.devTools as InitAnswers['devTools'] | undefined) ?? [DEFAULT_DEV_TOOL];
+  const skills =
+    options.skills ??
+    (response.skills as string[] | undefined) ??
+    getRecommendedSkillCatalog({ framework, router, stateManagement }).map((skill) => skill.id);
   const mcpServers = options.mcpServers ?? (response.mcpServers as string[] | undefined) ?? [];
   const featureDomains =
     options.featureDomains ??
@@ -66,7 +74,8 @@ export async function runInitPrompts(options: InitPromptOptions = {}): Promise<I
     return resolveInitAnswers({}, options);
   }
 
-  const response = await prompts(
+  logger.section('Project');
+  const projectResponse = await prompts(
     [
       {
         type: options.projectName !== undefined ? null : 'text',
@@ -89,15 +98,6 @@ export async function runInitPrompts(options: InitPromptOptions = {}): Promise<I
         choices: FRAMEWORKS.map((f) => ({ title: f.charAt(0).toUpperCase() + f.slice(1), value: f })),
       },
       {
-        type: options.router !== undefined ? null : 'select',
-        name: 'router',
-        message: 'Router:',
-        choices: (_prev: unknown, answers: Record<string, unknown>) => {
-          const fw = options.framework ?? (answers.framework as Framework);
-          return [{ title: ROUTERS[fw], value: ROUTERS[fw] }];
-        },
-      },
-      {
         type: options.stateManagement !== undefined ? null : 'select',
         name: 'stateManagement',
         message: 'State management:',
@@ -117,6 +117,20 @@ export async function runInitPrompts(options: InitPromptOptions = {}): Promise<I
         },
       },
       {
+        type: options.featureDomains !== undefined ? null : 'text',
+        name: 'featureDomainsRaw',
+        message: 'Feature domains (comma-separated, optional):',
+        hint: 'Example: auth, dashboard, reporting',
+        initial: options.featureDomains?.join(', ') ?? '',
+      },
+    ],
+    { onCancel: () => process.exit(0) },
+  );
+
+  logger.section('Engineering');
+  const engineeringResponse = await prompts(
+    [
+      {
         type: options.lintTools !== undefined ? null : 'multiselect',
         name: 'lintTools',
         message: 'Code quality tools (space to toggle):',
@@ -126,29 +140,53 @@ export async function runInitPrompts(options: InitPromptOptions = {}): Promise<I
           selected: options.lintTools ? options.lintTools.includes(t) : true,
         })),
         hint: 'ESLint + Prettier recommended',
+        instructions: 'Arrow keys to move, Space to toggle, Enter to continue.',
       },
       {
         type: options.devTools !== undefined ? null : 'multiselect',
         name: 'devTools',
         message: 'Dev tools to configure:',
         choices: DEV_TOOLS.map((t) => ({
-          title: t,
+          title: DEV_TOOL_LABELS[t],
           value: t,
-          selected: options.devTools ? options.devTools.includes(t) : t === 'cursor',
+          selected: options.devTools ? options.devTools.includes(t) : t === DEFAULT_DEV_TOOL,
         })),
         min: 1,
         hint: 'Select at least one',
+        instructions: 'Arrow keys to move, Space to toggle, Enter to continue.',
       },
+    ],
+    { onCancel: () => process.exit(0) },
+  );
+
+  logger.section('AI tooling');
+  const framework =
+    options.framework ??
+    (projectResponse.framework as Framework | undefined) ??
+    pickFirst(FRAMEWORKS);
+  const router = options.router ?? ROUTERS[framework];
+  const stateManagement =
+    options.stateManagement ??
+    (projectResponse.stateManagement as string | undefined) ??
+    pickFirst(STATE_MANAGERS[framework]);
+  const recommendedSkills = getRecommendedSkillCatalog({
+    framework,
+    router,
+    stateManagement,
+  });
+  const aiResponse = await prompts(
+    [
       {
-        type: options.skills !== undefined ? null : 'multiselect',
+        type: options.skills !== undefined ? null : 'autocompleteMultiselect',
         name: 'skills',
-        message: 'Built-in Skills to enable:',
-        choices: getSkillCatalog().map((s) => ({
+        message: `Recommended Skills for ${framework}:`,
+        choices: recommendedSkills.map((s) => ({
           title: s.label,
-          description: s.description,
           value: s.id,
-          selected: options.skills ? options.skills.includes(s.id) : false,
+          selected: options.skills ? options.skills.includes(s.id) : true,
         })),
+        hint: 'Matched to the selected framework and engineering stack',
+        instructions: 'Type to filter, Space to toggle, Enter to continue.',
       },
       {
         type: options.mcpServers !== undefined ? null : 'multiselect',
@@ -160,17 +198,18 @@ export async function runInitPrompts(options: InitPromptOptions = {}): Promise<I
           value: m.id,
           selected: options.mcpServers ? options.mcpServers.includes(m.id) : false,
         })),
-      },
-      {
-        type: options.featureDomains !== undefined ? null : 'text',
-        name: 'featureDomainsRaw',
-        message: 'Feature domains (comma-separated, optional):',
-        hint: 'Example: auth, dashboard, reporting',
-        initial: options.featureDomains?.join(', ') ?? '',
+        instructions: 'Arrow keys to move, Space to toggle, Enter to continue.',
       },
     ],
     { onCancel: () => process.exit(0) },
   );
 
-  return resolveInitAnswers(response as Record<string, unknown>, options);
+  return resolveInitAnswers(
+    {
+      ...projectResponse,
+      ...engineeringResponse,
+      ...aiResponse,
+    } as Record<string, unknown>,
+    options,
+  );
 }

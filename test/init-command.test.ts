@@ -133,3 +133,33 @@ test('initializeProject applies next baseline and version matrix', async () => {
     await fs.remove(projectPath);
   }
 });
+
+test('initializeProject does not record completed metadata when adapter config is invalid', async () => {
+  const projectPath = await fs.mkdtemp(path.join(os.tmpdir(), 'fe-kit-invalid-adapter-'));
+
+  try {
+    await fs.writeFile(path.join(projectPath, '.mcp.json'), '{ invalid json', 'utf8');
+
+    await assert.rejects(
+      initializeProject({
+        projectName: 'invalid-adapter-app',
+        projectPath,
+        framework: 'react',
+        router: 'react-router',
+        stateManagement: 'zustand',
+        bundler: 'vite',
+        lintTools: ['eslint', 'prettier'],
+        devTools: ['qoder'],
+        skills: [],
+        mcpServers: ['context7'],
+        featureDomains: [],
+      }),
+      /Invalid JSON/,
+    );
+
+    assert.equal(await fs.pathExists(path.join(projectPath, '.fe-kit', 'project.json')), false);
+    assert.equal(await fs.readFile(path.join(projectPath, '.mcp.json'), 'utf8'), '{ invalid json');
+  } finally {
+    await fs.remove(projectPath);
+  }
+});

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import fs from 'fs-extra';
-import type { ToolAdapter, AdapterContext, SkillSelection, McpSelection } from './types.js';
+import type { ToolAdapter } from './types.js';
 import { readJsonSafe, writeJsonSafe } from '../utils/fs.js';
 import { mergeConfig } from '../core/merge-config.js';
 import { writeCopilotInstructions } from '../core/rule-writers.js';
@@ -12,7 +12,7 @@ export const vscodeAdapter: ToolAdapter = {
 
   async applySkills(_ctx, skills) {
     if (skills.length === 0) return;
-    logger.info('VS Code: skills are applied via Copilot instructions — no separate skills directory.');
+    logger.info('VS Code: skills are applied through Copilot instructions; no separate skills directory is needed.');
   },
 
   async applyMcp(ctx, mcp) {

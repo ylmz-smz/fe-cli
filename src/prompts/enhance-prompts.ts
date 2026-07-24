@@ -3,11 +3,16 @@ import type { EnhanceAnswers } from '../types/selections.js';
 import type { StackDetection } from '../core/detect-stack.js';
 import { summarizeStack } from '../core/detect-stack.js';
 import type { QualityTool } from '../constants/lint.js';
-import { DEV_TOOLS } from '../constants/tools.js';
-import { getSkillCatalog } from '../skills/catalog.js';
+import {
+  DEFAULT_DEV_TOOL,
+  DEV_TOOL_LABELS,
+  DEV_TOOLS,
+} from '../constants/tools.js';
+import { getRecommendedSkillCatalog, getSkillCatalog } from '../skills/catalog.js';
 import { getMcpCatalog } from '../mcp/catalog.js';
 import type { EnhancePromptDefaults } from '../core/resolve-enhance-defaults.js';
 import type { EnhancePromptOptions } from '../core/cli-options.js';
+import { logger } from '../utils/logger.js';
 
 
 interface QualityToolOption {
@@ -78,7 +83,7 @@ export async function runEnhancePrompts(
 
   const resolvedDevTools =
     options.devTools ??
-    (hasSavedDefaults ? defaultDevTools : ['cursor']);
+    (hasSavedDefaults ? defaultDevTools : [DEFAULT_DEV_TOOL]);
 
   const resolvedQualityTools =
     options.qualityTools ??
@@ -86,10 +91,18 @@ export async function runEnhancePrompts(
       .filter((tool) => (hasSavedQualityDefaults ? defaultQualityTools.has(tool.id) : tool.selected))
       .map((tool) => tool.id);
 
+  const recommendedSkills = getRecommendedSkillCatalog(stack);
+  const recommendedSkillIds = new Set(recommendedSkills.map((skill) => skill.id));
+  const visibleSkills = [
+    ...recommendedSkills,
+    ...getSkillCatalog().filter(
+      (skill) => defaultSkills.has(skill.id) && !recommendedSkillIds.has(skill.id),
+    ),
+  ];
   const resolvedSkills =
     options.skills ??
-    getSkillCatalog()
-      .filter((skill) => (hasSavedSkillDefaults ? defaultSkills.has(skill.id) : false))
+    visibleSkills
+      .filter((skill) => (hasSavedSkillDefaults ? defaultSkills.has(skill.id) : recommendedSkillIds.has(skill.id)))
       .map((skill) => skill.id);
 
   const resolvedMcpServers =
@@ -111,41 +124,54 @@ export async function runEnhancePrompts(
     };
   }
 
-  const response = await prompts(
+  logger.section('Engineering');
+  const engineeringResponse = await prompts(
     [
       {
         type: options.devTools !== undefined ? null : 'multiselect',
         name: 'devTools',
         message: `Dev tools to configure for this ${stackLabel} project:`,
         choices: DEV_TOOLS.map((t) => ({
-          title: t,
+          title: DEV_TOOL_LABELS[t],
           value: t,
           selected: resolvedDevTools.includes(t),
         })),
         min: 1,
         hint: 'Select at least one',
+        instructions: 'Arrow keys to move, Space to toggle, Enter to continue.',
       },
       {
         type: options.qualityTools !== undefined ? null : 'multiselect',
         name: 'qualityTools',
         message: 'Code quality tools to install & configure:',
         choices: applicableTools.map((t) => ({
-          title: `${t.label} — ${t.description}`,
+          title: `${t.label}: ${t.description}`,
           value: t.id,
           selected: resolvedQualityTools.includes(t.id),
         })),
         hint: 'Space to toggle, Enter to confirm',
+        instructions: 'Arrow keys to move, Space to toggle, Enter to continue.',
       },
+    ],
+    { onCancel: () => process.exit(0) },
+  );
+
+  logger.section('AI tooling');
+  const aiResponse = await prompts(
+    [
       {
-        type: options.skills !== undefined ? null : 'multiselect',
+        type: options.skills !== undefined || visibleSkills.length === 0
+          ? null
+          : 'autocompleteMultiselect',
         name: 'skills',
-        message: 'Skills to add:',
-        choices: getSkillCatalog().map((s) => ({
+        message: `Recommended Skills for ${stackLabel}:`,
+        choices: visibleSkills.map((s) => ({
           title: s.label,
-          description: s.description,
           value: s.id,
           selected: resolvedSkills.includes(s.id),
         })),
+        hint: 'Matched to the detected framework; saved selections are preserved',
+        instructions: 'Type to filter, Space to toggle, Enter to continue.',
       },
       {
         type: options.mcpServers !== undefined ? null : 'multiselect',
@@ -157,20 +183,38 @@ export async function runEnhancePrompts(
           value: m.id,
           selected: resolvedMcpServers.includes(m.id),
         })),
+        instructions: 'Arrow keys to move, Space to toggle, Enter to continue.',
       },
     ],
     { onCancel: () => process.exit(0) },
   );
 
-  const devTools = (options.devTools ?? response.devTools ?? []) as EnhanceAnswers['devTools'];
+  const devTools = (options.devTools ?? engineeringResponse.devTools ?? []) as EnhanceAnswers['devTools'];
   if (devTools.length === 0) {
     throw new Error('At least one dev tool is required.');
   }
 
-  return {
+  const result: EnhanceAnswers = {
     devTools,
-    qualityTools: (options.qualityTools ?? response.qualityTools ?? []) as EnhanceAnswers['qualityTools'],
-    skills: options.skills ?? response.skills ?? [],
-    mcpServers: options.mcpServers ?? response.mcpServers ?? [],
+    qualityTools: (options.qualityTools ?? engineeringResponse.qualityTools ?? []) as EnhanceAnswers['qualityTools'],
+    skills: options.skills ?? aiResponse.skills ?? [],
+    mcpServers: options.mcpServers ?? aiResponse.mcpServers ?? [],
   };
+
+  logger.summary('Ready to apply', [
+    ['Editors', result.devTools.map((tool) => DEV_TOOL_LABELS[tool]).join(', ')],
+    ['Quality', result.qualityTools.join(', ') || 'No changes'],
+    ['Assets', `${result.skills.length} skills, ${result.mcpServers.length} MCP servers`],
+  ]);
+  const confirmation = await prompts(
+    {
+      type: 'confirm',
+      name: 'apply',
+      message: 'Apply these changes?',
+      initial: true,
+    },
+    { onCancel: () => process.exit(0) },
+  );
+
+  return confirmation.apply ? result : null;
 }

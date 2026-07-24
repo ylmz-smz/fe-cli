@@ -1,6 +1,6 @@
 import path from 'node:path';
 import fs from 'fs-extra';
-import type { ToolAdapter, AdapterContext, SkillSelection, McpSelection } from './types.js';
+import type { ToolAdapter } from './types.js';
 import { readJsonSafe, writeJsonSafe } from '../utils/fs.js';
 import { mergeConfig } from '../core/merge-config.js';
 import { TOOL_CONFIG_PATHS } from '../core/paths.js';

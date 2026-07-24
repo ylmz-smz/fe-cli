@@ -2,6 +2,11 @@ import type { SkillSelection } from '../adapters/types.js';
 import fs from 'fs-extra';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  EXCLUDED_SKILL_DIRS,
+  getRecommendedSkillIds,
+  type SkillRecommendationContext,
+} from './config.js';
 
 const { pathExistsSync, readdirSync, readFileSync } = fs;
 
@@ -48,7 +53,13 @@ function splitFrontmatter(raw: string): { meta: Record<string, string>; body: st
 }
 
 function skillsDir(): string {
-  return fileURLToPath(new URL('./skills/', import.meta.url));
+  const candidates = [
+    fileURLToPath(new URL('./skills/', import.meta.url)),
+    fileURLToPath(new URL('./', import.meta.url)),
+    path.resolve(process.cwd(), 'src', 'skills'),
+  ];
+
+  return candidates.find((dir) => pathExistsSync(dir)) ?? candidates[0];
 }
 
 function loadSkillsFromDir(): SkillDefinition[] {
@@ -56,7 +67,9 @@ function loadSkillsFromDir(): SkillDefinition[] {
   if (!pathExistsSync(dir)) return [];
 
   const entries = readdirSync(dir, { withFileTypes: true })
-    .filter((d) => d.isDirectory())
+    .filter((d) => d.isDirectory() && !EXCLUDED_SKILL_DIRS.includes(
+      d.name as (typeof EXCLUDED_SKILL_DIRS)[number],
+    ))
     .map((d) => d.name)
     .sort((a, b) => a.localeCompare(b));
 
@@ -85,6 +98,17 @@ function loadSkillsFromDir(): SkillDefinition[] {
 
 export function getSkillCatalog(): SkillDefinition[] {
   return loadSkillsFromDir();
+}
+
+export function getRecommendedSkillCatalog(
+  context: SkillRecommendationContext,
+): SkillDefinition[] {
+  const catalog = getSkillCatalog();
+  const byId = new Map(catalog.map((skill) => [skill.id, skill]));
+
+  return getRecommendedSkillIds(context)
+    .map((id) => byId.get(id))
+    .filter((skill): skill is SkillDefinition => skill !== undefined);
 }
 
 export function getSkillById(id: string): SkillSelection | undefined {

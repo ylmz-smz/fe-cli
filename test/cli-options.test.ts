@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeInitCommandOptions, normalizeEnhanceCommandOptions } from '../src/core/cli-options.js';
+import { runInitPrompts } from '../src/prompts/init-prompts.js';
 
 test('normalizeInitCommandOptions keeps valid values', () => {
   const normalized = normalizeInitCommandOptions({
@@ -74,4 +75,21 @@ test('normalizeInitCommandOptions rejects invalid package manager', () => {
     },
     /Invalid packageManager/,
   );
+});
+
+test('runInitPrompts defaults to Qoder in non-interactive mode', async () => {
+  const result = await runInitPrompts({
+    projectName: 'demo-app',
+    projectPath: '/tmp/demo-app',
+    yes: true,
+  });
+
+  assert.ok(result);
+  assert.deepEqual(result.devTools, ['qoder']);
+  assert.deepEqual(result.skills, [
+    'design-taste-frontend',
+    'vue-best-practices',
+    'vue-router-best-practices',
+    'vue-pinia-best-practices',
+  ]);
 });

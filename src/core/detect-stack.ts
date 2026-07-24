@@ -14,6 +14,8 @@ export interface StackDetection {
   projectKind: ProjectKind;
   framework: StackFramework;
   bundler: Bundler | undefined;
+  router?: string;
+  stateManagement?: string;
   hasTypeScript: boolean;
   hasGit: boolean;
 }

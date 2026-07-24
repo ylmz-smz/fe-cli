@@ -1,7 +1,8 @@
 import { defineConfig } from 'tsup';
-import { copyFileSync, mkdirSync, readdirSync, statSync } from 'fs';
-import { join, relative } from 'path';
+import { copyFileSync, mkdirSync, readdirSync, rmSync, statSync } from 'fs';
+import { join } from 'path';
 import pkg from './package.json';
+import { EXCLUDED_SKILL_DIRS } from './src/skills/config';
 
 function copyDirSync(src: string, dest: string) {
   mkdirSync(dest, { recursive: true });
@@ -18,10 +19,14 @@ function copyDirSync(src: string, dest: string) {
 
 /** Copy only subdirectories (skill templates) from src/skills/, skip .ts source files. */
 function copySkillDirs(src: string, dest: string) {
+  rmSync(dest, { recursive: true, force: true });
   mkdirSync(dest, { recursive: true });
   for (const entry of readdirSync(src)) {
     const srcPath = join(src, entry);
-    if (statSync(srcPath).isDirectory()) {
+    if (
+      statSync(srcPath).isDirectory() &&
+      !EXCLUDED_SKILL_DIRS.includes(entry as (typeof EXCLUDED_SKILL_DIRS)[number])
+    ) {
       copyDirSync(srcPath, join(dest, entry));
     }
   }

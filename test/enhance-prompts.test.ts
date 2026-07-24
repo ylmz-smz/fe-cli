@@ -29,3 +29,34 @@ test('runEnhancePrompts supports non-interactive mode with explicit options', as
   assert.deepEqual(result.devTools, ['vscode']);
   assert.deepEqual(result.qualityTools, ['eslint', 'prettier']);
 });
+
+test('runEnhancePrompts defaults to Qoder when no saved selection exists', async () => {
+  const result = await runEnhancePrompts(stack, undefined, { yes: true });
+
+  assert.ok(result);
+  assert.deepEqual(result.devTools, ['qoder']);
+  assert.deepEqual(result.skills, [
+    'design-taste-frontend',
+    'frontend-patterns',
+  ]);
+});
+
+test('runEnhancePrompts preserves saved skills instead of replacing them with recommendations', async () => {
+  const result = await runEnhancePrompts(
+    stack,
+    {
+      devTools: ['qoder'],
+      qualityTools: ['eslint'],
+      skills: ['tdd-workflow'],
+      mcpServers: [],
+      hasSavedDevTools: true,
+      hasSavedQualityTools: true,
+      hasSavedSkills: true,
+      hasSavedMcpServers: true,
+    },
+    { yes: true },
+  );
+
+  assert.ok(result);
+  assert.deepEqual(result.skills, ['tdd-workflow']);
+});

@@ -2,11 +2,11 @@
 
 前端项目脚手架 CLI：初始化新项目、增强现有项目，并管理开发工具、Skills、MCP 与框架规则（Vue / React / Next.js + TypeScript）。
 
-## Breaking Changes (v0.2.0)
+## 当前重要变更
 
 - **TSLint 已移除**：TSLint 早在 2019 年即被官方废弃，fe-kit 不再提供 TSLint 选项与生成器。请使用 ESLint + `typescript-eslint`（已为默认）。
 - **配置输出路径变更**：Skills、Rules、MCP 不再写入 `.fe-kit/` 作为编辑器配置，改为直接写入各编辑器标准目录（见下文）。如果你之前依赖 `.fe-kit/skills.json` 或 `.fe-kit/mcp.json` 作为编辑器读取入口，需手动迁移。
-- **新增 Cursor 作为独立适配目标**：之前只有 `vscode`，现在 `cursor` 是独立选项，默认选中。
+- **Qoder 成为默认适配目标**：新项目和无历史配置的增强流程默认选择 Qoder；已有项目继续沿用 `.fe-kit/` 中保存的工具选择。
 
 ## 编辑器配置输出
 
@@ -14,6 +14,7 @@
 
 | 编辑器 | Rules | Skills | MCP |
 | ------ | ----- | ------ | --- |
+| **Qoder** | `.qoder/rules/*.md` | `.qoder/skills/<id>/SKILL.md` | `.mcp.json`（`mcpServers`） |
 | **Cursor** | `.cursor/rules/*.mdc` | —（通过 rules 生效） | `.cursor/mcp.json`（`mcpServers`） |
 | **Claude Code** | `.claude/rules/*.md` | `.claude/skills/<id>/SKILL.md` | `.mcp.json`（`mcpServers`） |
 | **VS Code + Copilot** | `.github/copilot-instructions.md` | —（通过 instructions 生效） | `.vscode/mcp.json`（`servers`） |
@@ -74,7 +75,7 @@ pnpm unlink --global fe-kit-cli
 ```text
 Usage: fe-kit [options] [command]
 
-Frontend project scaffold CLI — init, enhance, and manage your dev environment.
+Frontend project scaffold CLI - init, enhance, and manage your dev environment.
 
 Options:
   -V, --version   output the version number
@@ -100,14 +101,14 @@ fe-kit init
 
 1. 项目名与目标路径。
 2. 前端框架：`vue`、`react` 或 `next`。
-3. 路由方案：Vue 为 `vue-router`，React 为 `react-router`，Next 为 `next-app-router`。
+3. 路由方案根据框架自动确定。
 4. 状态管理：Vue 可选 `pinia`、`vuex`；React 可选 `redux-toolkit`、`zustand`、`mobx`；Next 可选 `redux-toolkit`、`zustand`。
 5. 构建工具：Vue/React 可选 `vite`、`webpack`、`rspack`；Next 固定为 `next`。
-6. 代码质量工具：当前默认全选 `eslint`、`stylelint`、`prettier`、`editorconfig`。
-7. 开发工具适配：`cursor`、`claude-code`、`vscode`、`codebuddy-cn`、`trae`、`idea`。
-8. 内置 Skills。
-9. MCP 服务。
-10. 可选的 feature domains（逗号分隔），用于生成 feature slice 目录骨架。
+6. 可选的 feature domains（逗号分隔），用于生成 feature slice 目录骨架。
+7. 代码质量工具：当前默认全选 `eslint`、`stylelint`、`prettier`、`editorconfig`。
+8. 开发工具适配：`qoder`、`cursor`、`claude-code`、`vscode`、`codebuddy-cn`、`trae`、`idea`，默认选择 `qoder`。
+9. 根据框架、路由和状态管理筛选并默认勾选推荐 Skills。
+10. MCP 服务。
 
 执行完成后，CLI 会：
 
@@ -140,7 +141,7 @@ fe-kit enhance
 
 1. 要写入配置的开发工具。
 2. 要安装/配置的质量工具。
-3. 要补充的 Skills。
+3. 与检测到的框架匹配的推荐 Skills。
 4. 要补充的 MCP 服务。
 
 当前默认勾选策略与 `init` 不同：
@@ -148,6 +149,7 @@ fe-kit enhance
 1. 默认选中 `eslint`、`prettier`、`editorconfig`。
 2. `stylelint` 默认不选。
 3. `commitlint` 默认不选。
+4. Skills 有历史记录时保留原选择；没有记录时使用框架推荐。
 
 执行完成后，CLI 会在保留现有项目基础上更新 `.fe-kit/` 元数据，并把新增配置合并到对应工具目录。
 
@@ -166,8 +168,8 @@ fe-kit init \
   --state-management zustand \
   --bundler vite \
   --lint-tools eslint,prettier,editorconfig \
-  --dev-tools vscode,cursor \
-  --skills tdd-workflow,verification-loop \
+  --dev-tools qoder,cursor \
+  --skills design-taste-frontend,frontend-patterns \
   --mcp-servers context7,sequential-thinking \
   --feature-domains auth,dashboard \
   --install true \
@@ -182,7 +184,7 @@ fe-kit init \
 
 ```bash
 fe-kit enhance \
-  --dev-tools vscode,cursor \
+  --dev-tools qoder,cursor \
   --quality-tools eslint,prettier,editorconfig,commitlint \
   --skills tdd-workflow \
   --mcp-servers context7 \
@@ -203,9 +205,23 @@ fe-kit enhance \
 
 1. 框架：`vue`、`react`、`next`。
 2. 构建工具：`vite`、`webpack`、`rspack`、`next`（仅 Next.js）。
-3. 开发工具：`cursor`、`claude-code`、`vscode`、`codebuddy-cn`、`trae`、`idea`。
+3. 开发工具：`qoder`、`cursor`、`claude-code`、`vscode`、`codebuddy-cn`、`trae`、`idea`。
 4. MCP：`context7`、`sequential-thinking`、`filesystem`、`exa-search`。
-5. Skills：从 `src/skills/` 目录动态加载，当前内置包括前端设计、TDD、Vue 最佳实践、调试、验证等多类模板。
+5. Skills：交互模式只展示当前技术栈的推荐项；`--skills` 仍可显式启用安全审查、TDD、E2E、Vue 调试等专项能力。
+
+默认推荐矩阵：
+
+| 技术栈 | 推荐 Skills |
+|--------|-------------|
+| React | `design-taste-frontend`、`frontend-patterns` |
+| Next.js | `design-taste-frontend`、`frontend-patterns` |
+| Vue | `design-taste-frontend`、`vue-best-practices` |
+| Vue + Vue Router | 追加 `vue-router-best-practices` |
+| Vue + Pinia | 追加 `vue-pinia-best-practices` |
+| Nuxt（enhance） | `design-taste-frontend`、`vue-best-practices` |
+
+`eval-harness`、旧版 `frontend-design`、`ui-ux-pro-max`、`using-superpowers` 和
+`verification-loop` 不再进入发布包：它们分别存在运行时耦合、能力重叠或体积过大的问题。
 
 ### 4. 输出结果怎么看
 
@@ -215,7 +231,7 @@ fe-kit enhance \
 2. `.fe-kit/skills.json`：启用的内置技能记录。
 3. `.fe-kit/mcp.json`：MCP 记录与适配状态。
 4. `.fe-kit/tools.json`：选中的开发工具记录。
-5. 对应编辑器目录：例如 `.cursor/`、`.claude/`、`.vscode/`、`.github/`、`.trae/`、`.idea/fe-kit/`。
+5. 对应编辑器目录：例如 `.qoder/`、`.cursor/`、`.claude/`、`.vscode/`、`.github/`、`.trae/`、`.idea/fe-kit/`。
 
 ## 开发与构建
 

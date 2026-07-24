@@ -32,7 +32,7 @@ const BUILTIN_MCP: McpDefinition[] = [
     description: 'Read/write project files via MCP.',
     config: {
       command: 'npx',
-      args: ['-y', '@modelcontextprotocol/filesystem-mcp@latest'],
+      args: ['-y', '@modelcontextprotocol/server-filesystem@latest', '.'],
     },
   },
   {
