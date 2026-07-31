@@ -1,0 +1,57 @@
+[
+  {
+    "framework": "react",
+    "bundler": "vite",
+    "router": "react-router",
+    "stateManagement": "zustand",
+    "requiredPaths": [
+      "AGENTS.md",
+      "README.md",
+      "src/App.tsx",
+      "src/router",
+      "src/stores",
+      "tests/app.test.tsx",
+      "vitest.config.ts",
+      ".github/instructions/react-component-conventions.instructions.md",
+      ".github/workflows/ci.yml"
+    ],
+    "forbiddenPaths": ["app/page.tsx", "src/App.vue"]
+  },
+  {
+    "framework": "vue",
+    "bundler": "vite",
+    "router": "vue-router",
+    "stateManagement": "pinia",
+    "requiredPaths": [
+      "AGENTS.md",
+      "README.md",
+      "src/App.vue",
+      "src/composables",
+      "src/router",
+      "src/stores",
+      "tests/app.test.ts",
+      "vitest.config.ts",
+      ".github/instructions/vue-component-conventions.instructions.md",
+      ".github/workflows/ci.yml"
+    ],
+    "forbiddenPaths": ["app/page.tsx", "src/App.tsx"]
+  },
+  {
+    "framework": "next",
+    "bundler": "next",
+    "router": "next-app-router",
+    "stateManagement": "none",
+    "requiredPaths": [
+      "AGENTS.md",
+      "README.md",
+      "app/page.tsx",
+      "components",
+      "lib",
+      "tests/app.test.ts",
+      "vitest.config.mts",
+      ".github/instructions/next-conventions.instructions.md",
+      ".github/workflows/ci.yml"
+    ],
+    "forbiddenPaths": ["src", "src/router/index.tsx"]
+  }
+]

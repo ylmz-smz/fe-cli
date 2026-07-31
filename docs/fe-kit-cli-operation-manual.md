@@ -1,8 +1,10 @@
 # fe-kit CLI 操作手册
 
-> 适用版本：`fe-kit-cli@0.0.12`  
+> 适用版本：`fe-kit-cli@0.0.13`
 > npm 包：`fe-kit-cli`  
 > CLI 命令：`fe-kit`
+
+升级项目请同时阅读 [0.0.13 迁移说明](migration-0.0.13.md) 和仓库根目录 `CHANGELOG.md`。
 
 ## 1. 工具用途
 
@@ -60,7 +62,7 @@ fe-kit --version
 预期版本：
 
 ```text
-0.0.12
+0.0.13
 ```
 
 ### 3.3 升级
@@ -89,19 +91,22 @@ fe-kit init
 交互流程：
 
 1. 输入项目名和保存路径
-2. 选择 Vue、React 或 Next.js
-3. 选择状态管理和构建工具
-4. 输入业务域，例如 `auth,dashboard`
-5. 选择代码质量工具和编辑器
-6. 确认框架推荐的 Skills
-7. 选择需要启用的 MCP
+2. 选择项目用途与 Minimal、Standard 或 Enterprise Preset
+3. 选择框架、构建工具、路由、状态管理与测试能力
+4. 选择编辑器，Qoder 默认启用
+5. 在高级设置中选择质量工具、Skills、MCP 和业务域
+6. 选择包管理器、安装依赖和 Git 初始化行为
+7. 在统一摘要中确认后执行
 
 默认行为：
 
+- 使用 Standard Preset
 - 编辑器选择 Qoder
 - 自动选择与框架匹配的 Skills
 - 自动安装依赖
 - 不自动初始化 Git
+
+使用 `fe-kit init --dry-run` 可查看相同的最终计划，但不会创建目录或写入文件。
 
 ### 4.2 增强已有项目
 
@@ -174,7 +179,7 @@ fe-kit init \
   --lint-tools eslint,prettier,editorconfig \
   --dev-tools qoder \
   --feature-domains auth,dashboard,system \
-  --mcp-servers context7,filesystem \
+  --mcp-servers context7 \
   --package-manager pnpm \
   --yes
 ```
@@ -247,17 +252,11 @@ fe-kit enhance \
 | ID | 用途 | 额外配置 |
 |----|------|----------|
 | `context7` | 获取最新依赖库文档 | 无 |
-| `sequential-thinking` | 复杂问题分步分析 | 无 |
-| `filesystem` | 访问当前项目文件 | 默认根目录为 `.` |
-| `exa-search` | 实时网络搜索 | 需要 `EXA_API_KEY` |
+| `exa-search` | 实时网络搜索 | 运行 CLI 前设置 `EXA_API_KEY` |
 
-选择 `exa-search` 后，需要编辑生成的 MCP 配置，将：
+MCP 默认不启用。内置包均固定版本，写入前会检查 `npx`、目标目录权限、支持工具和必需环境变量。`context7` 与 `exa-search` 都需要网络读取权限。
 
-```json
-"EXA_API_KEY": "<your-exa-api-key>"
-```
-
-替换为有效密钥。不要把真实密钥提交到 Git。
+选择 `exa-search` 前，在当前终端设置 `EXA_API_KEY`。CLI 只检查变量是否存在，不会把密钥或占位符写入项目文件。同名 MCP 已存在时保留用户配置，重复执行保持幂等。
 
 ## 10. Qoder 配置位置
 
@@ -331,7 +330,7 @@ git status
 CI 中建议固定版本，避免 `latest` 自动升级造成生成结果变化：
 
 ```bash
-pnpm dlx fe-kit-cli@0.0.12 init \
+pnpm dlx fe-kit-cli@0.0.13 init \
   --project-name ci-demo \
   --project-path ./ci-demo \
   --framework react \
@@ -390,7 +389,7 @@ node -e "JSON.parse(require('node:fs').readFileSync('.mcp.json', 'utf8'))"
 
 ### 14.5 Exa MCP 无法使用
 
-检查生成配置中的 `EXA_API_KEY` 是否仍为占位符，并确认 Qoder 已重新加载 MCP 配置。
+确认运行 `fe-kit` 的终端已设置 `EXA_API_KEY`，并确认 AI 工具继承了同一环境变量。项目配置中不会写入该密钥。
 
 ### 14.6 不希望自动启用推荐 Skills
 

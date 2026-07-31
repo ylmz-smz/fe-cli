@@ -2,10 +2,10 @@ import path from 'node:path';
 import fs from 'fs-extra';
 import type { ToolAdapter } from './types.js';
 import { readJsonSafe, writeJsonSafe } from '../utils/fs.js';
-import { mergeConfig } from '../core/merge-config.js';
 import { writeCopilotInstructions } from '../core/rule-writers.js';
 import { logger } from '../utils/logger.js';
 import { TOOL_CONFIG_PATHS } from '../core/paths.js';
+import { mergeMcpServers } from './shared.js';
 
 export const vscodeAdapter: ToolAdapter = {
   id: 'vscode',
@@ -21,15 +21,11 @@ export const vscodeAdapter: ToolAdapter = {
     await fs.ensureDir(dir);
 
     const configPath = path.join(dir, 'mcp.json');
-    const existing = (await readJsonSafe<Record<string, unknown>>(configPath)) ?? {};
-    const serversSection = (existing.servers as Record<string, unknown>) ?? {};
-
-    for (const m of mcp) {
-      serversSection[m.id] = m.config;
+    const result = await mergeMcpServers(configPath, mcp, 'servers');
+    logger.success(`VS Code: added ${result.written} MCP server(s) to .vscode/mcp.json`);
+    if (result.preserved > 0) {
+      logger.warn(`VS Code: preserved ${result.preserved} existing MCP server(s)`);
     }
-
-    await writeJsonSafe(configPath, mergeConfig(existing, { servers: serversSection }));
-    logger.success('VS Code: MCP config written to .vscode/mcp.json (servers)');
   },
 
   async applyRules(ctx) {
@@ -50,7 +46,7 @@ export const vscodeAdapter: ToolAdapter = {
 
     await writeJsonSafe(extensionsPath, { recommendations: [...recs] });
 
-    await writeCopilotInstructions(ctx.projectRoot, ctx.framework);
+    await writeCopilotInstructions(ctx.projectRoot, ctx.framework, ctx);
     logger.success('VS Code: extensions.json + .github/copilot-instructions.md updated');
   },
 };

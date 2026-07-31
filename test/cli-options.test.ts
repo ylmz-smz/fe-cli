@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import prompts from 'prompts';
 import { normalizeInitCommandOptions, normalizeEnhanceCommandOptions } from '../src/core/cli-options.js';
 import { runInitPrompts } from '../src/prompts/init-prompts.js';
 
@@ -34,6 +35,26 @@ test('normalizeInitCommandOptions rejects invalid router/framework pair', () => 
   );
 });
 
+test('normalizeInitCommandOptions accepts projects without router or global state', () => {
+  const normalized = normalizeInitCommandOptions({
+    framework: 'react',
+    router: 'none',
+    stateManagement: 'none',
+  });
+
+  assert.equal(normalized.router, 'none');
+  assert.equal(normalized.stateManagement, 'none');
+});
+
+test('normalizeInitCommandOptions keeps Next App Router mandatory', () => {
+  assert.throws(
+    () => {
+      normalizeInitCommandOptions({ framework: 'next', router: 'none' });
+    },
+    /Invalid router for framework next/,
+  );
+});
+
 test('normalizeInitCommandOptions rejects invalid bundler/framework pair', () => {
   assert.throws(
     () => {
@@ -54,6 +75,11 @@ test('normalizeEnhanceCommandOptions rejects invalid quality tool', () => {
 
 test('normalizeInitCommandOptions parses stage2 flags', () => {
   const normalized = normalizeInitCommandOptions({
+    appType: 'admin',
+    preset: 'enterprise',
+    unitTesting: 'vitest',
+    e2eTesting: 'playwright',
+    dryRun: true,
     install: 'false',
     packageManager: 'pnpm',
     gitInit: 'true',
@@ -61,6 +87,11 @@ test('normalizeInitCommandOptions parses stage2 flags', () => {
     gitMessage: 'chore: initial commit',
   });
 
+  assert.equal(normalized.appType, 'admin');
+  assert.equal(normalized.preset, 'enterprise');
+  assert.equal(normalized.unitTesting, 'vitest');
+  assert.equal(normalized.e2eTesting, 'playwright');
+  assert.equal(normalized.dryRun, true);
   assert.equal(normalized.install, false);
   assert.equal(normalized.packageManager, 'pnpm');
   assert.equal(normalized.gitInit, true);
@@ -92,4 +123,69 @@ test('runInitPrompts defaults to Qoder in non-interactive mode', async () => {
     'vue-router-best-practices',
     'vue-pinia-best-practices',
   ]);
+});
+
+test('runInitPrompts supports the complete interactive flow', async () => {
+  prompts.inject([
+    'interactive-app',
+    '/tmp/interactive-app',
+    'admin',
+    'enterprise',
+    'react',
+    'vite',
+    'react-router',
+    'zustand',
+    'vitest',
+    'playwright',
+    ['qoder'],
+    ['eslint', 'prettier'],
+    [],
+    [],
+    'auth, reporting',
+    'pnpm',
+    false,
+    false,
+    true,
+  ]);
+
+  const result = await runInitPrompts();
+
+  assert.ok(result);
+  assert.equal(result.appType, 'admin');
+  assert.equal(result.preset, 'enterprise');
+  assert.deepEqual(result.testing, { unit: 'vitest', e2e: 'playwright' });
+  assert.deepEqual(result.featureDomains, ['auth', 'reporting']);
+  assert.equal(result.install, false);
+  assert.equal(result.gitInit, false);
+});
+
+test('runInitPrompts keeps explicit values in mixed mode', async () => {
+  prompts.inject(['portal', true]);
+
+  const result = await runInitPrompts({
+    projectName: 'mixed-app',
+    projectPath: '/tmp/mixed-app',
+    preset: 'minimal',
+    framework: 'next',
+    router: 'next-app-router',
+    stateManagement: 'none',
+    bundler: 'next',
+    unitTesting: 'vitest',
+    e2eTesting: 'none',
+    lintTools: ['eslint'],
+    devTools: ['qoder'],
+    skills: [],
+    mcpServers: [],
+    featureDomains: [],
+    packageManager: 'npm',
+    install: false,
+    gitInit: false,
+  });
+
+  assert.ok(result);
+  assert.equal(result.appType, 'portal');
+  assert.equal(result.preset, 'minimal');
+  assert.deepEqual(result.testing, { unit: 'vitest', e2e: 'none' });
+  assert.deepEqual(result.lintTools, ['eslint']);
+  assert.equal(result.packageManager, 'npm');
 });

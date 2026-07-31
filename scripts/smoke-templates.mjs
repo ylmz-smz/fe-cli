@@ -4,11 +4,12 @@
  * Full smoke test for template matrix:
  * - scaffold project via built CLI
  * - install dependencies
- * - run typecheck and build
+ * - run the generated project verification gate
  *
  * Usage:
  *   pnpm run build
  *   node scripts/smoke-templates.mjs
+ *   node scripts/smoke-templates.mjs react-vite vue-vite next-next
  */
 
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -36,6 +37,7 @@ const CASES = [
   { framework: 'vue', bundler: 'rspack', router: 'vue-router', state: 'pinia' },
   { framework: 'next', bundler: 'next', router: 'next-app-router', state: 'zustand' },
 ];
+const requestedCases = new Set(process.argv.slice(2));
 
 function run(command, args, cwd) {
   const result = spawnSync(command, args, { cwd, stdio: 'inherit' });
@@ -52,6 +54,7 @@ let failed = 0;
 
 for (const c of CASES) {
   const label = `${c.framework}-${c.bundler}`;
+  if (requestedCases.size > 0 && !requestedCases.has(label)) continue;
   const sandbox = await mkdtemp(path.join(tmpdir(), `fe-kit-smoke-${label}-`));
   const appPath = path.join(sandbox, 'app');
 
@@ -85,8 +88,7 @@ for (const c of CASES) {
     ], projectRoot);
 
     run('pnpm', ['install'], appPath);
-    run('pnpm', ['run', 'typecheck'], appPath);
-    run('pnpm', ['run', 'build'], appPath);
+    run('pnpm', ['run', 'verify'], appPath);
 
     console.log(`PASS ${label}`);
     passed++;

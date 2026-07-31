@@ -1,6 +1,7 @@
 import type { DevToolId } from '../constants/tools.js';
 import type { Framework } from '../constants/frameworks.js';
 import type { StackFramework } from '../core/detect-stack.js';
+import type { Router, StateManagement } from '../types/project-profile.js';
 
 export interface SkillSelection {
   id: string;
@@ -14,11 +15,18 @@ export interface McpSelection {
   id: string;
   label: string;
   config: Record<string, unknown>;
+  command: string;
+  permissionLevel: 'network-read';
+  requiredEnv: readonly string[];
+  requiresNetwork: boolean;
+  supportedTools: readonly DevToolId[];
 }
 
 export interface AdapterContext {
   projectRoot: string;
   framework: Framework | StackFramework;
+  router?: Router;
+  stateManagement?: StateManagement;
 }
 
 export interface ToolAdapter {

@@ -94,7 +94,23 @@ export async function runPostInitTasks(
   if (shouldInstall) {
     const pm = await resolvePackageManager(projectPath, options.packageManager, runner);
     log.step(`Installing dependencies with ${pm}...`);
-    runner.run(pm, ['install'], projectPath);
+    try {
+      runner.run(pm, ['install'], projectPath);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      const projectDir = JSON.stringify(projectPath);
+      const devCommand = pm === 'npm' ? 'npm run dev' : `${pm} dev`;
+      throw new Error(
+        [
+          'Dependency installation failed.',
+          'Completed: project files and AI configuration generated.',
+          `Failed: ${pm} install.`,
+          `Recover: cd ${projectDir} && ${pm} install`,
+          `Then: ${devCommand}`,
+          `Cause: ${reason}`,
+        ].join('\n'),
+      );
+    }
     log.success(`Dependencies installed with ${pm}`);
   }
 

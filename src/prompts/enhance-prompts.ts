@@ -179,7 +179,7 @@ export async function runEnhancePrompts(
         message: 'MCP servers to add:',
         choices: getMcpCatalog().map((m) => ({
           title: m.label,
-          description: m.description,
+          description: `${m.description} Permission: ${m.permissionLevel}; env: ${m.requiredEnv.join(', ') || 'none'}; network: ${m.requiresNetwork ? 'required' : 'no'}.`,
           value: m.id,
           selected: resolvedMcpServers.includes(m.id),
         })),

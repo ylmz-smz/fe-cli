@@ -30,7 +30,7 @@ export const ideaAdapter: ToolAdapter = {
     const rulesDir = path.join(dir, 'fe-kit', 'rules');
     await fs.ensureDir(rulesDir);
 
-    const rules = await loadRuleSources(ctx.framework);
+    const rules = await loadRuleSources(ctx.framework, ctx);
     for (const rule of rules) {
       const filename = `${rule.category}-${rule.name}.md`;
       await fs.writeFile(path.join(rulesDir, filename), rule.content + '\n', 'utf-8');

@@ -1,50 +1,51 @@
 import type { McpSelection } from '../adapters/types.js';
+import type { DevToolId } from '../constants/tools.js';
 
 export interface McpDefinition {
   id: string;
   label: string;
   description: string;
+  permissionLevel: McpSelection['permissionLevel'];
+  requiredEnv: readonly string[];
+  requiresNetwork: boolean;
+  supportedTools: readonly DevToolId[];
   config: Record<string, unknown>;
 }
+
+const SUPPORTED_MCP_TOOLS: readonly DevToolId[] = [
+  'qoder',
+  'cursor',
+  'claude-code',
+  'vscode',
+  'codebuddy-cn',
+  'trae',
+];
 
 const BUILTIN_MCP: McpDefinition[] = [
   {
     id: 'context7',
     label: 'Context7',
     description: 'Fetch up-to-date library documentation via Context7.',
+    permissionLevel: 'network-read',
+    requiredEnv: [],
+    requiresNetwork: true,
+    supportedTools: SUPPORTED_MCP_TOOLS,
     config: {
       command: 'npx',
-      args: ['-y', '@upstash/context7-mcp@latest'],
-    },
-  },
-  {
-    id: 'sequential-thinking',
-    label: 'Sequential Thinking',
-    description: 'Step-by-step reasoning MCP server for complex problem solving.',
-    config: {
-      command: 'npx',
-      args: ['-y', '@modelcontextprotocol/server-sequential-thinking@latest'],
-    },
-  },
-  {
-    id: 'filesystem',
-    label: 'Filesystem',
-    description: 'Read/write project files via MCP.',
-    config: {
-      command: 'npx',
-      args: ['-y', '@modelcontextprotocol/server-filesystem@latest', '.'],
+      args: ['-y', '@upstash/context7-mcp@3.2.5'],
     },
   },
   {
     id: 'exa-search',
     label: 'Exa Search',
     description: 'Neural web search for real-time information.',
+    permissionLevel: 'network-read',
+    requiredEnv: ['EXA_API_KEY'],
+    requiresNetwork: true,
+    supportedTools: SUPPORTED_MCP_TOOLS,
     config: {
       command: 'npx',
-      args: ['-y', 'exa-mcp-server@latest'],
-      env: {
-        EXA_API_KEY: '<your-exa-api-key>',
-      },
+      args: ['-y', 'exa-mcp-server@3.2.1'],
     },
   },
 ];
@@ -56,5 +57,14 @@ export function getMcpCatalog(): McpDefinition[] {
 export function getMcpById(id: string): McpSelection | undefined {
   const def = BUILTIN_MCP.find((m) => m.id === id);
   if (!def) return undefined;
-  return { id: def.id, label: def.label, config: def.config };
+  return {
+    id: def.id,
+    label: def.label,
+    config: def.config,
+    command: String(def.config.command),
+    permissionLevel: def.permissionLevel,
+    requiredEnv: def.requiredEnv,
+    requiresNetwork: def.requiresNetwork,
+    supportedTools: def.supportedTools,
+  };
 }

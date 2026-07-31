@@ -1,0 +1,41 @@
+[
+  {
+    "name": "legacy-react",
+    "framework": "react",
+    "router": "react-router",
+    "stateManagement": "zustand",
+    "bundler": "vite",
+    "featureDomains": ["auth"],
+    "typescript": true,
+    "lintTools": ["eslint", "prettier"],
+    "templateVersion": "0.1.0",
+    "rulesVersion": "0.1.0",
+    "cliVersion": "0.0.12"
+  },
+  {
+    "name": "legacy-vue",
+    "framework": "vue",
+    "router": "vue-router",
+    "stateManagement": "pinia",
+    "bundler": "webpack",
+    "featureDomains": [],
+    "typescript": true,
+    "lintTools": ["eslint"],
+    "templateVersion": "0.1.0",
+    "rulesVersion": "0.1.0",
+    "cliVersion": "0.0.12"
+  },
+  {
+    "name": "legacy-next",
+    "framework": "next",
+    "router": "next-app-router",
+    "stateManagement": "",
+    "bundler": "next",
+    "featureDomains": [],
+    "typescript": true,
+    "lintTools": [],
+    "templateVersion": "0.1.0",
+    "rulesVersion": "0.1.0",
+    "cliVersion": "0.0.12"
+  }
+]

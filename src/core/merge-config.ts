@@ -1,20 +1,32 @@
-import deepmerge from 'deepmerge';
+/** Merge configuration objects while keeping arrays idempotent. */
+export function mergeConfig<T extends object>(base: T, incoming: Partial<T>): T {
+  const result = { ...base } as Record<string, unknown>;
 
-/**
- * Deep-merge two objects. Arrays of objects with `id` fields are merged
- * by id (idempotent append), plain arrays are deduplicated.
- */
-export function mergeConfig<T>(base: T, incoming: Partial<T>): T {
-  return deepmerge(base as any, incoming as any, {
-    arrayMerge: idempotentArrayMerge,
-  }) as T;
+  for (const [key, source] of Object.entries(incoming)) {
+    const target = result[key];
+    if (Array.isArray(target) && Array.isArray(source)) {
+      result[key] = mergeArrays(target, source);
+    } else if (isRecord(target) && isRecord(source)) {
+      result[key] = mergeConfig(target, source);
+    } else if (source !== undefined) {
+      result[key] = source;
+    }
+  }
+
+  return result as T;
 }
 
-function idempotentArrayMerge(target: unknown[], source: unknown[]): unknown[] {
-  if (isIdArray(target) || isIdArray(source)) {
-    return mergeById(target as HasId[], source as HasId[]);
+function mergeArrays(target: unknown[], source: unknown[]): unknown[] {
+  const combined = [...target, ...source];
+  if (combined.length > 0 && combined.every(hasId)) {
+    const result = new Map<string, HasId>();
+    for (const item of combined) {
+      const existing = result.get(item.id);
+      result.set(item.id, existing ? mergeConfig(existing, item) : item);
+    }
+    return [...result.values()];
   }
-  return [...new Set([...target, ...source])];
+  return [...new Set(combined)];
 }
 
 interface HasId {
@@ -22,16 +34,10 @@ interface HasId {
   [key: string]: unknown;
 }
 
-function isIdArray(arr: unknown[]): arr is HasId[] {
-  return arr.length > 0 && typeof arr[0] === 'object' && arr[0] !== null && 'id' in arr[0];
+function hasId(value: unknown): value is HasId {
+  return isRecord(value) && typeof value.id === 'string';
 }
 
-function mergeById(target: HasId[], source: HasId[]): HasId[] {
-  const map = new Map<string, HasId>();
-  for (const item of target) map.set(item.id, item);
-  for (const item of source) {
-    const existing = map.get(item.id);
-    map.set(item.id, existing ? deepmerge(existing, item) : item);
-  }
-  return [...map.values()];
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

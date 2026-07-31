@@ -102,15 +102,14 @@ fe-kit init
 `init` 会按顺序询问这些信息：
 
 1. 项目名与目标路径。
-2. 前端框架：`vue`、`react` 或 `next`。
-3. 路由方案根据框架自动确定。
-4. 状态管理：Vue 可选 `pinia`、`vuex`；React 可选 `redux-toolkit`、`zustand`、`mobx`；Next 可选 `redux-toolkit`、`zustand`。
-5. 构建工具：Vue/React 可选 `vite`、`webpack`、`rspack`；Next 固定为 `next`。
-6. 可选的 feature domains（逗号分隔），用于生成 feature slice 目录骨架。
-7. 代码质量工具：当前默认全选 `eslint`、`stylelint`、`prettier`、`editorconfig`。
-8. 开发工具适配：`qoder`、`cursor`、`claude-code`、`vscode`、`codebuddy-cn`、`trae`、`idea`，默认选择 `qoder`。
-9. 根据框架、路由和状态管理筛选并默认勾选推荐 Skills。
-10. MCP 服务。
+2. 项目用途：Web App、后台管理或门户。
+3. 工程 Preset：Minimal、Standard 或 Enterprise。
+4. 框架与构建工具。
+5. 路由、状态管理、单元测试与端到端测试。
+6. 开发工具适配，默认选择 `qoder`。
+7. 高级设置：质量工具、Skills、MCP 与 feature domains。
+8. 包管理器、依赖安装和 Git 初始化选项。
+9. 在统一确认摘要中检查最终方案后再执行。
 
 执行完成后，CLI 会：
 
@@ -172,8 +171,12 @@ fe-kit init \
   --lint-tools eslint,prettier,editorconfig \
   --dev-tools qoder,cursor \
   --skills design-taste-frontend,frontend-patterns \
-  --mcp-servers context7,sequential-thinking \
+  --mcp-servers context7 \
   --feature-domains auth,dashboard \
+  --app-type admin \
+  --preset enterprise \
+  --unit-testing vitest \
+  --e2e-testing playwright \
   --install true \
   --package-manager pnpm \
   --git-init true \
@@ -193,13 +196,15 @@ fe-kit enhance \
   --yes
 ```
 
-参数说明（阶段 1 / 2）：
+参数说明：
 
 1. `--yes`：对未显式传入的项使用默认值。
-2. 显式参数优先级高于交互默认值。
-3. `init` 默认会安装依赖（`--install` 默认为 `true`），可显式传 `--install false` 关闭。
-4. `--package-manager` 可指定安装器（`pnpm|npm|yarn|bun`）；未指定时优先按 lockfile 推断，否则按 `pnpm -> npm -> yarn -> bun` 探测。
-5. Git 自动化默认关闭：`--git-init true` 初始化仓库，`--git-commit true` 创建首提交，提交信息可由 `--git-message` 指定。
+2. `--dry-run`：打印完整生成计划，不创建目录或写入文件。
+3. `--preset`：选择 `minimal|standard|enterprise`；显式参数始终覆盖 Preset 默认值。
+4. `--app-type`：记录项目用途，可选 `web-app|admin|portal`。
+5. `init` 默认会安装依赖（`--install` 默认为 `true`），可显式传 `--install false` 关闭。
+6. `--package-manager` 可指定 `pnpm|npm|yarn|bun`，默认 `pnpm`。
+7. Git 自动化默认关闭：`--git-init true` 初始化仓库，`--git-commit true` 创建首提交，提交信息可由 `--git-message` 指定。
 
 ### 3. 内置能力范围
 
@@ -208,7 +213,7 @@ fe-kit enhance \
 1. 框架：`vue`、`react`、`next`。
 2. 构建工具：`vite`、`webpack`、`rspack`、`next`（仅 Next.js）。
 3. 开发工具：`qoder`、`cursor`、`claude-code`、`vscode`、`codebuddy-cn`、`trae`、`idea`。
-4. MCP：`context7`、`sequential-thinking`、`filesystem`、`exa-search`。
+4. MCP：`context7`、`exa-search`；默认不启用，包版本固定且写入前执行权限预检。
 5. Skills：交互模式只展示当前技术栈的推荐项；`--skills` 仍可显式启用安全审查、TDD、E2E、Vue 调试等专项能力。
 
 默认推荐矩阵：
@@ -223,7 +228,7 @@ fe-kit enhance \
 | Nuxt（enhance） | `design-taste-frontend`、`vue-best-practices` |
 
 `eval-harness`、旧版 `frontend-design`、`ui-ux-pro-max`、`using-superpowers` 和
-`verification-loop` 不再进入发布包：它们分别存在运行时耦合、能力重叠或体积过大的问题。
+`verification-loop` 已从源码与发布包移除：它们分别存在运行时耦合、能力重叠或体积过大的问题。
 
 ### 4. 输出结果怎么看
 
@@ -249,9 +254,6 @@ pnpm run typecheck
 用于验证脚手架稳定性与模板可运行性：
 
 ```bash
-# 轻量能力检测（detect-stack）
-pnpm run test:smoke:detect
-
 # 模板矩阵全量冒烟（react/vue × vite/webpack/rspack，next × next）
 pnpm run test:smoke:templates
 

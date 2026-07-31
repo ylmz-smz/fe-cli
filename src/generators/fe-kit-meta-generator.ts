@@ -1,6 +1,7 @@
 import path from 'node:path';
 import fs from 'fs-extra';
-import type { InitAnswers, EnhanceAnswers } from '../types/selections.js';
+import type { EnhanceAnswers } from '../types/selections.js';
+import type { ProjectProfile } from '../types/project-profile.js';
 import type {
   ProjectMeta,
   SkillsMeta,
@@ -14,25 +15,47 @@ import type { StackDetection } from '../core/detect-stack.js';
 import { META_DIR, CLI_VERSION } from '../constants/meta.js';
 import { readJsonSafe, writeJsonSafe } from '../utils/fs.js';
 import { mergeConfig } from '../core/merge-config.js';
-import { writeRules } from '../core/write-rules.js';
 import { logger } from '../utils/logger.js';
+import { projectProfileToInitAnswers } from '../core/project-profile.js';
+import { getMcpById } from '../mcp/catalog.js';
 
 function metaDir(root: string): string {
   return path.join(root, META_DIR);
 }
 
+function mcpAdapterStatus(
+  id: string,
+  tools: ProjectProfile['ai']['devTools'],
+): McpEntry['adapterStatus'] {
+  const supportedTools = getMcpById(id)?.supportedTools ?? [];
+  return Object.fromEntries(
+    tools.map((tool) => [tool, supportedTools.includes(tool) ? 'written' : 'pending']),
+  );
+}
+
 /** Called by `init` — writes fresh .fe-kit/ directory. */
-export async function writeFeKitMeta(answers: InitAnswers): Promise<void> {
-  const dir = metaDir(answers.projectPath);
+export async function writeFeKitMeta(
+  projectRoot: string,
+  profile: ProjectProfile,
+): Promise<void> {
+  const answers = projectProfileToInitAnswers(profile, projectRoot);
+  const dir = metaDir(projectRoot);
   await fs.ensureDir(dir);
 
   const project: ProjectMeta = {
-    name: answers.projectName,
-    framework: answers.framework,
-    router: answers.router,
-    stateManagement: answers.stateManagement,
-    bundler: answers.bundler,
-    featureDomains: answers.featureDomains,
+    schemaVersion: profile.schemaVersion,
+    name: profile.projectName,
+    framework: profile.framework,
+    router: profile.router,
+    stateManagement: profile.stateManagement,
+    bundler: profile.bundler,
+    featureDomains: profile.featureDomains,
+    preset: profile.preset,
+    appType: profile.appType,
+    packageManager: profile.packageManager,
+    nodeTarget: profile.nodeTarget,
+    testing: profile.testing,
+    quality: profile.quality,
     typescript: true,
     lintTools: answers.lintTools,
     templateVersion: '0.1.0',
@@ -52,7 +75,7 @@ export async function writeFeKitMeta(answers: InitAnswers): Promise<void> {
   const mcp: McpMeta = {
     enabled: answers.mcpServers.map((id) => ({
       id,
-      adapterStatus: Object.fromEntries(answers.devTools.map((t) => [t, 'written' as const])),
+      adapterStatus: mcpAdapterStatus(id, answers.devTools),
       version: CLI_VERSION,
     })),
     configVersion: CLI_VERSION,
@@ -71,7 +94,6 @@ export async function writeFeKitMeta(answers: InitAnswers): Promise<void> {
     writeJsonSafe(path.join(dir, 'tools.json'), tools),
   ]);
 
-  await writeRules(answers.projectPath, answers.framework);
   logger.success(`.fe-kit/ metadata written`);
 }
 
@@ -123,7 +145,7 @@ export async function updateFeKitMeta(
   };
   const newMcpEntries: McpEntry[] = answers.mcpServers.map((id) => ({
     id,
-    adapterStatus: Object.fromEntries(answers.devTools.map((t) => [t, 'written' as const])),
+    adapterStatus: mcpAdapterStatus(id, answers.devTools),
     version: CLI_VERSION,
   }));
   await writeJsonSafe(
@@ -142,6 +164,5 @@ export async function updateFeKitMeta(
     mergeConfig(existingTools, { selectedTools: answers.devTools }),
   );
 
-  await writeRules(projectRoot, fw);
   logger.success(`.fe-kit/ metadata updated`);
 }

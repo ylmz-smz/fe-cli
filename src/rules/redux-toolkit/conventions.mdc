@@ -1,0 +1,11 @@
+---
+description: Redux Toolkit store conventions
+globs: **/stores/**/*.{ts,tsx}
+alwaysApply: false
+---
+# Redux Toolkit
+
+- Create reducers with `createSlice`.
+- Keep one slice per domain under `src/stores/`.
+- Export typed selectors and dispatch types from the store module.
+- Keep component-local UI state out of the global store.

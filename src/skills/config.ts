@@ -1,13 +1,5 @@
 import type { StackFramework } from '../core/detect-stack.js';
 
-export const EXCLUDED_SKILL_DIRS = [
-  'eval-harness',
-  'frontend-design',
-  'ui-ux-pro-max',
-  'using-superpowers',
-  'verification-loop',
-] as const;
-
 export interface SkillRecommendationContext {
   framework: StackFramework;
   router?: string;

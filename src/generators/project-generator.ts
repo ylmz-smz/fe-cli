@@ -7,11 +7,10 @@ import { logger } from '../utils/logger.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-async function resolveTemplateDir(framework: string, bundler: string): Promise<string | null> {
-  const dirName = `${framework}-${bundler}-ts`;
+async function resolveTemplatePath(...segments: string[]): Promise<string | null> {
   const candidates = [
-    path.resolve(__dirname, '..', 'templates', dirName),
-    path.resolve(__dirname, 'templates', dirName),
+    path.resolve(__dirname, '..', 'templates', ...segments),
+    path.resolve(__dirname, 'templates', ...segments),
   ];
 
   for (const candidate of candidates) {
@@ -23,8 +22,26 @@ async function resolveTemplateDir(framework: string, bundler: string): Promise<s
   return null;
 }
 
+async function resolveTemplateDir(framework: string, bundler: string): Promise<string | null> {
+  return resolveTemplatePath(`${framework}-${bundler}-ts`);
+}
+
+async function copyStarterStyle(
+  projectPath: string,
+  framework: InitAnswers['framework'],
+): Promise<void> {
+  const source = await resolveTemplatePath('starter.css');
+  if (!source) throw new Error('Starter stylesheet is missing from the template assets.');
+
+  const target =
+    framework === 'next'
+      ? path.join(projectPath, 'app', 'starter.css')
+      : path.join(projectPath, 'src', 'starter.css');
+  await fs.copy(source, target, { overwrite: false });
+}
+
 export async function generateProject(answers: InitAnswers): Promise<void> {
-  const { projectPath, projectName, framework, bundler, router, stateManagement, lintTools } = answers;
+  const { projectPath, framework, bundler } = answers;
 
   await fs.ensureDir(projectPath);
 
@@ -37,22 +54,23 @@ export async function generateProject(answers: InitAnswers): Promise<void> {
     await generateMinimalProject(answers);
   }
 
-  await patchPackageJson(projectPath, projectName, framework, bundler, router, stateManagement, lintTools);
+  await copyStarterStyle(projectPath, framework);
+  await patchPackageJson(answers);
+  await generateVerificationFiles(answers);
   logger.success('package.json configured');
 
   await ensureNextStyleScaffold(projectPath, framework);
 }
 
-async function ensureNextStyleScaffold(projectPath: string, framework: InitAnswers['framework']): Promise<void> {
-  const dirs = [
-    path.join(projectPath, 'public'),
-  ];
+async function ensureNextStyleScaffold(
+  projectPath: string,
+  framework: InitAnswers['framework'],
+): Promise<void> {
+  const dirs = [path.join(projectPath, 'public')];
 
   await Promise.all(dirs.map((d) => fs.ensureDir(d)));
 
-  const keepFiles = [
-    path.join(projectPath, 'public', '.gitkeep'),
-  ];
+  const keepFiles = [path.join(projectPath, 'public', '.gitkeep')];
   await Promise.all(keepFiles.map((p) => fs.ensureFile(p)));
 
   if (framework === 'vue') {
@@ -79,24 +97,25 @@ async function generateMinimalProject(answers: InitAnswers): Promise<void> {
 
   const mainFile = framework === 'react' ? 'main.tsx' : 'main.ts';
 
-  const mainContent = framework === 'react'
-    ? [
-        "import React from 'react';",
-        "import ReactDOM from 'react-dom/client';",
-        "import App from './App';",
-        '',
-        "ReactDOM.createRoot(document.getElementById('root')!).render(",
-        '  <React.StrictMode>',
-        '    <App />',
-        '  </React.StrictMode>,',
-        ');',
-      ].join('\n')
-    : [
-        "import { createApp } from 'vue';",
-        "import App from './App.vue';",
-        '',
-        "createApp(App).mount('#app');",
-      ].join('\n');
+  const mainContent =
+    framework === 'react'
+      ? [
+          "import React from 'react';",
+          "import ReactDOM from 'react-dom/client';",
+          "import App from './App';",
+          '',
+          "ReactDOM.createRoot(document.getElementById('root')!).render(",
+          '  <React.StrictMode>',
+          '    <App />',
+          '  </React.StrictMode>,',
+          ');',
+        ].join('\n')
+      : [
+          "import { createApp } from 'vue';",
+          "import App from './App.vue';",
+          '',
+          "createApp(App).mount('#app');",
+        ].join('\n');
 
   await fs.writeFile(path.join(srcDir, mainFile), mainContent, 'utf-8');
 
@@ -107,7 +126,11 @@ async function generateMinimalProject(answers: InitAnswers): Promise<void> {
         "import React from 'react';",
         '',
         'function App() {',
-        '  return <div>Hello fe-kit</div>;',
+        '  return (',
+        '    <main>',
+        '      <h1>fe-kit 项目开发指南</h1>',
+        '    </main>',
+        '  );',
         '}',
         '',
         'export default App;',
@@ -119,11 +142,13 @@ async function generateMinimalProject(answers: InitAnswers): Promise<void> {
       path.join(srcDir, 'App.vue'),
       [
         '<script setup lang="ts">',
-        "const msg = 'Hello fe-kit';",
+        "const title = 'fe-kit 项目开发指南';",
         '</script>',
         '',
         '<template>',
-        '  <div>{{ msg }}</div>',
+        '  <main>',
+        '    <h1>{{ title }}</h1>',
+        '  </main>',
         '</template>',
       ].join('\n'),
       'utf-8',
@@ -134,7 +159,7 @@ async function generateMinimalProject(answers: InitAnswers): Promise<void> {
       [
         "declare module '*.vue' {",
         "  import type { DefineComponent } from 'vue';",
-        '  const component: DefineComponent<{}, {}, any>;',
+        '  const component: DefineComponent;',
         '  export default component;',
         '}',
         '',
@@ -146,17 +171,17 @@ async function generateMinimalProject(answers: InitAnswers): Promise<void> {
   await fs.writeFile(
     path.join(projectPath, 'index.html'),
     [
-      '<!DOCTYPE html>',
+      '<!doctype html>',
       '<html lang="en">',
-      '<head>',
-      '  <meta charset="UTF-8" />',
-      '  <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
-      '  <title>fe-kit project</title>',
-      '</head>',
-      '<body>',
-      `  <div id="${framework === 'react' ? 'root' : 'app'}"></div>`,
-      `  <script type="module" src="/src/${mainFile}"></script>`,
-      '</body>',
+      '  <head>',
+      '    <meta charset="UTF-8" />',
+      '    <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
+      '    <title>fe-kit project</title>',
+      '  </head>',
+      '  <body>',
+      `    <div id="${framework === 'react' ? 'root' : 'app'}"></div>`,
+      `    <script type="module" src="/src/${mainFile}"></script>`,
+      '  </body>',
       '</html>',
     ].join('\n'),
     'utf-8',
@@ -195,7 +220,7 @@ async function generateMinimalNextProject(projectPath: string): Promise<void> {
       '',
       'export default function RootLayout({ children }: { children: ReactNode }) {',
       '  return (',
-      "    <html lang=\"en\">",
+      '    <html lang="en">',
       '      <body>{children}</body>',
       '    </html>',
       '  );',
@@ -209,7 +234,11 @@ async function generateMinimalNextProject(projectPath: string): Promise<void> {
     path.join(appDir, 'page.tsx'),
     [
       'export default function HomePage() {',
-      '  return <main>Hello fe-kit + Next.js</main>;',
+      '  return (',
+      '    <main>',
+      '      <h1>fe-kit 项目开发指南</h1>',
+      '    </main>',
+      '  );',
       '}',
       '',
     ].join('\n'),
@@ -262,9 +291,10 @@ async function writeBundlerConfig(
   bundler: string,
 ): Promise<void> {
   if (bundler === 'vite') {
-    const plugin = framework === 'react'
-      ? "import react from '@vitejs/plugin-react';"
-      : "import vue from '@vitejs/plugin-vue';";
+    const plugin =
+      framework === 'react'
+        ? "import react from '@vitejs/plugin-react';"
+        : "import vue from '@vitejs/plugin-vue';";
     const pluginCall = framework === 'react' ? 'react()' : 'vue()';
 
     await fs.writeFile(
@@ -286,7 +316,7 @@ async function writeBundlerConfig(
     await fs.writeFile(
       path.join(projectPath, 'webpack.config.cjs'),
       [
-        "// Webpack config placeholder — full template coming in P1",
+        '// Webpack config placeholder — full template coming in P1',
         "const path = require('path');",
         '',
         'module.exports = {',
@@ -303,7 +333,7 @@ async function writeBundlerConfig(
     await fs.writeFile(
       path.join(projectPath, 'rspack.config.cjs'),
       [
-        "// Rspack config placeholder — full template coming in P1",
+        '// Rspack config placeholder — full template coming in P1',
         "const { defineConfig } = require('@rspack/cli');",
         '',
         'module.exports = defineConfig({',
@@ -320,19 +350,18 @@ async function writeBundlerConfig(
   }
 }
 
-async function patchPackageJson(
-  projectPath: string,
-  name: string,
-  framework: string,
-  bundler: string,
-  router: string,
-  stateManagement: string,
-  lintTools: InitAnswers['lintTools'],
-): Promise<void> {
+async function patchPackageJson(answers: InitAnswers): Promise<void> {
+  const {
+    projectPath,
+    projectName: name,
+    framework,
+    bundler,
+    router,
+    stateManagement,
+    lintTools,
+  } = answers;
   const pkgPath = path.join(projectPath, 'package.json');
-  const existing = (await fs.pathExists(pkgPath))
-    ? await fs.readJson(pkgPath)
-    : {};
+  const existing = (await fs.pathExists(pkgPath)) ? await fs.readJson(pkgPath) : {};
 
   const deps: Record<string, string> = { ...existing.dependencies };
   const devDeps: Record<string, string> = { ...existing.devDependencies };
@@ -379,6 +408,27 @@ async function patchPackageJson(
 
   devDeps.typescript = versions.language.typescript;
 
+  if (answers.testing?.unit === 'vitest') {
+    devDeps.vitest = versions.testing.vitest;
+
+    if (framework === 'vue') {
+      devDeps.jsdom = versions.testing.jsdom;
+      devDeps['@testing-library/vue'] = versions.testing.testingLibraryVue;
+      devDeps['@vue/compiler-sfc'] = versions.testing.vueCompilerSfc;
+      devDeps['@vitejs/plugin-vue'] = versions.bundler.vitePluginVue;
+    } else if (framework === 'react') {
+      devDeps.jsdom = versions.testing.jsdom;
+      devDeps['@testing-library/dom'] = versions.testing.testingLibraryDom;
+      devDeps['@testing-library/react'] = versions.testing.testingLibraryReact;
+    } else {
+      devDeps['@vitejs/plugin-react'] = versions.bundler.vitePluginReact;
+    }
+  }
+
+  if (answers.testing?.e2e === 'playwright') {
+    devDeps['@playwright/test'] = versions.testing.playwright;
+  }
+
   if (bundler === 'vite') {
     devDeps.vite = versions.bundler.vite;
     if (framework === 'react') devDeps['@vitejs/plugin-react'] = versions.bundler.vitePluginReact;
@@ -421,15 +471,30 @@ async function patchPackageJson(
     scripts.start = 'next start';
   }
 
-  scripts.typecheck ??= framework === 'vue' ? 'vue-tsc --noEmit' : 'tsc --noEmit';
-  scripts.test ??= 'node --test ./tests/**/*.test.mjs';
+  scripts.typecheck = framework === 'vue' ? 'vue-tsc --noEmit' : 'tsc --noEmit';
+  scripts.test = answers.testing?.unit === 'vitest' ? 'vitest run' : 'node --test';
 
   if (lintTools.includes('eslint')) {
-    scripts.lint ??= 'eslint .';
+    scripts.lint = 'eslint .';
+  } else {
+    scripts.lint = scripts.typecheck;
   }
   if (lintTools.includes('prettier')) {
-    scripts.format ??= 'prettier --write .';
-    scripts['format:check'] ??= 'prettier --check .';
+    scripts.format = 'prettier --write .';
+    scripts['format:check'] = 'prettier --check .';
+  } else {
+    scripts.format = 'node -e "console.log(\'Prettier is not configured\')"';
+    scripts['format:check'] = scripts.format;
+  }
+
+  const packageManager = answers.packageManager ?? 'pnpm';
+  const run = `${packageManager} run`;
+  scripts.verify = ['format:check', 'lint', 'typecheck', 'test', 'build']
+    .map((script) => `${run} ${script}`)
+    .join(' && ');
+
+  if (answers.testing?.e2e === 'playwright') {
+    scripts['test:e2e'] = 'playwright test';
   }
 
   const pkg: Record<string, unknown> = {
@@ -437,6 +502,9 @@ async function patchPackageJson(
     name,
     version: '0.1.0',
     private: true,
+    engines: {
+      node: answers.nodeTarget ?? '>=20.19.0',
+    },
     scripts,
     dependencies: deps,
     devDependencies: devDeps,
@@ -449,4 +517,189 @@ async function patchPackageJson(
   }
 
   await fs.writeJson(pkgPath, pkg, { spaces: 2 });
+}
+
+async function generateVerificationFiles(answers: InitAnswers): Promise<void> {
+  if (answers.testing?.unit === 'vitest') {
+    await writeVitestFiles(answers);
+  }
+  if (answers.testing?.e2e === 'playwright') {
+    await writePlaywrightFiles(answers);
+  }
+  await includeVerificationFilesInTypecheck(answers);
+  if (answers.preset !== 'minimal') {
+    await writeCiWorkflow(answers.projectPath);
+  }
+}
+
+async function includeVerificationFilesInTypecheck(answers: InitAnswers): Promise<void> {
+  const tsconfigPath = path.join(answers.projectPath, 'tsconfig.json');
+  if (!(await fs.pathExists(tsconfigPath))) return;
+
+  const tsconfig = (await fs.readJson(tsconfigPath)) as { include?: string[] };
+  const verificationPatterns = [
+    ...(answers.testing?.unit === 'vitest'
+      ? ['tests/**/*', answers.framework === 'next' ? 'vitest.config.mts' : 'vitest.config.ts']
+      : []),
+    ...(answers.testing?.e2e === 'playwright' ? ['e2e/**/*', 'playwright.config.ts'] : []),
+  ];
+  tsconfig.include = [...new Set([...(tsconfig.include ?? []), ...verificationPatterns])];
+  await fs.writeJson(tsconfigPath, tsconfig, { spaces: 2 });
+}
+
+async function writeVitestFiles(answers: InitAnswers): Promise<void> {
+  const testsDir = path.join(answers.projectPath, 'tests');
+  await fs.ensureDir(testsDir);
+
+  const config =
+    answers.framework === 'vue'
+      ? [
+          "import vue from '@vitejs/plugin-vue';",
+          "import { defineConfig } from 'vitest/config';",
+          '',
+          'export default defineConfig({',
+          '  plugins: [vue()],',
+          "  test: { environment: 'jsdom' },",
+          '});',
+          '',
+        ]
+      : answers.framework === 'next'
+        ? [
+            "import react from '@vitejs/plugin-react';",
+            "import { defineConfig } from 'vitest/config';",
+            '',
+            'export default defineConfig({',
+            '  plugins: [react()],',
+            "  test: { environment: 'node' },",
+            '});',
+            '',
+          ]
+        : [
+            "import { defineConfig } from 'vitest/config';",
+            '',
+            'export default defineConfig({',
+            "  test: { environment: 'jsdom' },",
+            '});',
+            '',
+          ];
+
+  const appImport =
+    answers.framework === 'vue'
+      ? "import App from '../src/App.vue';"
+      : "import App from '../src/App';";
+  const library = answers.framework === 'vue' ? '@testing-library/vue' : '@testing-library/react';
+  const renderApp = answers.framework === 'vue' ? '    render(App);' : '    render(<App />);';
+  const extension = answers.framework === 'vue' || answers.framework === 'next' ? 'ts' : 'tsx';
+  const testContent =
+    answers.framework === 'next'
+      ? [
+          "import { renderToStaticMarkup } from 'react-dom/server';",
+          "import { describe, expect, it } from 'vitest';",
+          "import HomePage from '../app/page';",
+          '',
+          "describe('home page', () => {",
+          "  it('renders the project heading', () => {",
+          '    const html = renderToStaticMarkup(HomePage());',
+          "    expect(html).toContain('<h1>fe-kit 项目开发指南</h1>');",
+          '  });',
+          '});',
+          '',
+        ]
+      : [
+          `import { cleanup, render, screen } from '${library}';`,
+          "import { afterEach, describe, expect, it } from 'vitest';",
+          appImport,
+          '',
+          'afterEach(cleanup);',
+          '',
+          "describe('application shell', () => {",
+          "  it('renders the accessible project heading', () => {",
+          renderApp,
+          "    expect(screen.getByRole('heading', { name: /fe-kit/i })).toBeTruthy();",
+          '  });',
+          '});',
+          '',
+        ];
+
+  await Promise.all([
+    fs.writeFile(
+      path.join(
+        answers.projectPath,
+        answers.framework === 'next' ? 'vitest.config.mts' : 'vitest.config.ts',
+      ),
+      config.join('\n'),
+      'utf-8',
+    ),
+    fs.writeFile(path.join(testsDir, `app.test.${extension}`), testContent.join('\n'), 'utf-8'),
+  ]);
+}
+
+async function writePlaywrightFiles(answers: InitAnswers): Promise<void> {
+  const e2eDir = path.join(answers.projectPath, 'e2e');
+  await fs.ensureDir(e2eDir);
+
+  const port = answers.bundler === 'vite' ? 5173 : answers.bundler === 'next' ? 3000 : 8080;
+  const config = [
+    "import { defineConfig, devices } from '@playwright/test';",
+    '',
+    'export default defineConfig({',
+    "  testDir: './e2e',",
+    "  use: { baseURL: 'http://127.0.0.1:" + port + "' },",
+    "  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],",
+    '  webServer: {',
+    `    command: '${answers.packageManager ?? 'pnpm'} run dev',`,
+    `    url: 'http://127.0.0.1:${port}',`,
+    '    reuseExistingServer: !process.env.CI,',
+    '  },',
+    '});',
+    '',
+  ];
+  const spec = [
+    "import { expect, test } from '@playwright/test';",
+    '',
+    "test('renders the application shell', async ({ page }) => {",
+    "  await page.goto('/');",
+    "  await expect(page.getByRole('heading', { name: /fe-kit/i })).toBeVisible();",
+    '});',
+    '',
+  ];
+
+  await Promise.all([
+    fs.writeFile(
+      path.join(answers.projectPath, 'playwright.config.ts'),
+      config.join('\n'),
+      'utf-8',
+    ),
+    fs.writeFile(path.join(e2eDir, 'app.spec.ts'), spec.join('\n'), 'utf-8'),
+  ]);
+}
+
+async function writeCiWorkflow(projectPath: string): Promise<void> {
+  const workflow = [
+    'name: CI',
+    '',
+    'on:',
+    '  push:',
+    '  pull_request:',
+    '',
+    'jobs:',
+    '  verify:',
+    '    runs-on: ubuntu-latest',
+    '    steps:',
+    '      - uses: actions/checkout@v4',
+    '      - uses: pnpm/action-setup@v4',
+    '        with:',
+    '          version: 9.15.9',
+    '      - uses: actions/setup-node@v4',
+    '        with:',
+    '          node-version: 22',
+    '          cache: pnpm',
+    '      - run: pnpm install --frozen-lockfile',
+    '      - run: pnpm verify',
+    '',
+  ];
+
+  const target = path.join(projectPath, '.github', 'workflows', 'ci.yml');
+  await fs.ensureDir(path.dirname(target));
+  await fs.writeFile(target, workflow.join('\n'), 'utf-8');
 }

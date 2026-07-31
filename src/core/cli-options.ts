@@ -1,14 +1,29 @@
 import type { Framework } from '../constants/frameworks.js';
-import { FRAMEWORKS, ROUTERS, STATE_MANAGERS } from '../constants/frameworks.js';
+import { FRAMEWORKS } from '../constants/frameworks.js';
 import type { Bundler } from '../constants/bundlers.js';
-import { BUNDLERS, BUNDLERS_BY_FRAMEWORK } from '../constants/bundlers.js';
+import { BUNDLERS } from '../constants/bundlers.js';
 import type { DevToolId } from '../constants/tools.js';
 import { DEV_TOOLS } from '../constants/tools.js';
 import type { LintTool, QualityTool } from '../constants/lint.js';
 import { LINT_TOOLS, QUALITY_TOOLS } from '../constants/lint.js';
 import { getSkillCatalog } from '../skills/catalog.js';
 import { getMcpCatalog } from '../mcp/catalog.js';
-import type { PackageManager } from './post-init.js';
+import type {
+  AppType,
+  PackageManager,
+  Preset,
+  ProjectProfile,
+  Router,
+  StateManagement,
+} from '../types/project-profile.js';
+import { PROJECT_CAPABILITIES } from '../constants/project-capabilities.js';
+import {
+  APP_TYPES,
+  E2E_TESTING,
+  PACKAGE_MANAGERS,
+  PRESETS,
+  UNIT_TESTING,
+} from './project-profile.js';
 
 export interface InitCommandOptions {
   projectName?: string;
@@ -22,7 +37,12 @@ export interface InitCommandOptions {
   skills?: string[];
   mcpServers?: string[];
   featureDomains?: string[];
+  preset?: string;
+  appType?: string;
+  unitTesting?: string;
+  e2eTesting?: string;
   yes?: boolean;
+  dryRun?: boolean;
   install?: boolean | string;
   packageManager?: string;
   gitInit?: boolean | string;
@@ -34,15 +54,20 @@ export interface InitPromptOptions {
   projectName?: string;
   projectPath?: string;
   framework?: Framework;
-  router?: string;
-  stateManagement?: string;
+  router?: Router;
+  stateManagement?: StateManagement;
   bundler?: Bundler;
   lintTools?: LintTool[];
   devTools?: DevToolId[];
   skills?: string[];
   mcpServers?: string[];
   featureDomains?: string[];
+  preset?: Preset;
+  appType?: AppType;
+  unitTesting?: ProjectProfile['testing']['unit'];
+  e2eTesting?: ProjectProfile['testing']['e2e'];
   yes?: boolean;
+  dryRun?: boolean;
   install?: boolean;
   packageManager?: PackageManager;
   gitInit?: boolean;
@@ -68,12 +93,17 @@ export interface EnhancePromptOptions {
 
 const FRAMEWORK_SET = new Set<string>(FRAMEWORKS);
 const BUNDLER_SET = new Set<string>(BUNDLERS);
-const ROUTER_SET = new Set<string>(Object.values(ROUTERS));
+const ROUTER_SET = new Set<string>(
+  Object.values(PROJECT_CAPABILITIES).flatMap(({ routers }) => routers),
+);
 const DEV_TOOL_SET = new Set<string>(DEV_TOOLS);
 const LINT_TOOL_SET = new Set<string>(LINT_TOOLS);
 const QUALITY_TOOL_SET = new Set<string>(QUALITY_TOOLS);
-const PACKAGE_MANAGERS = ['pnpm', 'npm', 'yarn', 'bun'] as const;
 const PACKAGE_MANAGER_SET = new Set<string>(PACKAGE_MANAGERS);
+const PRESET_SET = new Set<string>(PRESETS);
+const APP_TYPE_SET = new Set<string>(APP_TYPES);
+const UNIT_TESTING_SET = new Set<string>(UNIT_TESTING);
+const E2E_TESTING_SET = new Set<string>(E2E_TESTING);
 
 function formatList(values: readonly string[]): string {
   return values.join(', ');
@@ -107,10 +137,6 @@ function assertEnumList(values: string[] | undefined, validSet: Set<string>, lab
   return unique;
 }
 
-function getStateManagerSet(framework: Framework): Set<string> {
-  return new Set<string>(STATE_MANAGERS[framework]);
-}
-
 function validateFrameworkLinkage(
   framework: Framework | undefined,
   router: string | undefined,
@@ -119,21 +145,26 @@ function validateFrameworkLinkage(
 ): void {
   if (!framework) return;
 
-  if (router && router !== ROUTERS[framework]) {
+  const capabilities = PROJECT_CAPABILITIES[framework];
+
+  if (router && !capabilities.routers.includes(router as Router)) {
     throw new Error(
-      `Invalid router for framework ${framework}: ${router}. Expected ${ROUTERS[framework]}.`,
+      `Invalid router for framework ${framework}: ${router}. Allowed: ${formatList(capabilities.routers)}.`,
     );
   }
 
-  if (stateManagement && !getStateManagerSet(framework).has(stateManagement)) {
+  if (
+    stateManagement &&
+    !capabilities.stateManagement.includes(stateManagement as StateManagement)
+  ) {
     throw new Error(
-      `Invalid stateManagement for framework ${framework}: ${stateManagement}. Allowed: ${formatList(STATE_MANAGERS[framework])}.`,
+      `Invalid stateManagement for framework ${framework}: ${stateManagement}. Allowed: ${formatList(capabilities.stateManagement)}.`,
     );
   }
 
-  if (bundler && !BUNDLERS_BY_FRAMEWORK[framework].includes(bundler)) {
+  if (bundler && !capabilities.bundlers.includes(bundler)) {
     throw new Error(
-      `Invalid bundler for framework ${framework}: ${bundler}. Allowed: ${formatList(BUNDLERS_BY_FRAMEWORK[framework])}.`,
+      `Invalid bundler for framework ${framework}: ${bundler}. Allowed: ${formatList(capabilities.bundlers)}.`,
     );
   }
 }
@@ -161,7 +192,7 @@ function parseBooleanOption(value: boolean | string | undefined, label: string):
 export function normalizeInitCommandOptions(options: InitCommandOptions): InitPromptOptions {
   const framework = assertEnumValue(options.framework, FRAMEWORK_SET, `framework (allowed: ${formatList(FRAMEWORKS)})`) as Framework | undefined;
   const bundler = assertEnumValue(options.bundler, BUNDLER_SET, `bundler (allowed: ${formatList(BUNDLERS)})`) as Bundler | undefined;
-  const router = assertEnumValue(options.router, ROUTER_SET, 'router');
+  const router = assertEnumValue(options.router, ROUTER_SET, 'router') as Router | undefined;
 
   const lintTools = assertEnumList(options.lintTools, LINT_TOOL_SET, 'lintTools') as LintTool[] | undefined;
   const devTools = assertEnumList(options.devTools, DEV_TOOL_SET, 'devTools') as DevToolId[] | undefined;
@@ -172,9 +203,29 @@ export function normalizeInitCommandOptions(options: InitCommandOptions): InitPr
     PACKAGE_MANAGER_SET,
     `packageManager (allowed: ${formatList(PACKAGE_MANAGERS)})`,
   ) as PackageManager | undefined;
+  const preset = assertEnumValue(
+    options.preset,
+    PRESET_SET,
+    `preset (allowed: ${formatList(PRESETS)})`,
+  ) as Preset | undefined;
+  const appType = assertEnumValue(
+    options.appType,
+    APP_TYPE_SET,
+    `appType (allowed: ${formatList(APP_TYPES)})`,
+  ) as AppType | undefined;
+  const unitTesting = assertEnumValue(
+    options.unitTesting,
+    UNIT_TESTING_SET,
+    `unitTesting (allowed: ${formatList(UNIT_TESTING)})`,
+  ) as ProjectProfile['testing']['unit'] | undefined;
+  const e2eTesting = assertEnumValue(
+    options.e2eTesting,
+    E2E_TESTING_SET,
+    `e2eTesting (allowed: ${formatList(E2E_TESTING)})`,
+  ) as ProjectProfile['testing']['e2e'] | undefined;
 
   const stateCandidates = toUnique(options.stateManagement ? [options.stateManagement] : undefined);
-  const stateManagement = stateCandidates?.[0];
+  const stateManagement = stateCandidates?.[0] as StateManagement | undefined;
   validateFrameworkLinkage(framework, router, stateManagement, bundler);
 
   return {
@@ -189,7 +240,12 @@ export function normalizeInitCommandOptions(options: InitCommandOptions): InitPr
     skills: skillIds,
     mcpServers: mcpIds,
     featureDomains: toUnique(options.featureDomains),
+    preset,
+    appType,
+    unitTesting,
+    e2eTesting,
     yes: options.yes,
+    dryRun: options.dryRun,
     install: parseBooleanOption(options.install, 'install'),
     packageManager,
     gitInit: parseBooleanOption(options.gitInit, 'gitInit'),

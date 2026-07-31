@@ -7,11 +7,11 @@ alwaysApply: false
 
 ## Config
 - Enable `strict: true` in all projects.
-- Use path aliases (`@/`) for clean imports.
+- Keep imports consistent with the paths configured by the current bundler and TypeScript.
 
 ## Types
 - Prefer interfaces for object shapes; use type for unions/intersections.
-- Export shared types from `src/types/`.
+- Export shared types from the project’s existing shared-types location.
 - Avoid `enum`; prefer `as const` objects or union types.
 
 ## Patterns

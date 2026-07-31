@@ -37,7 +37,7 @@ fe-kit init
 | 8 | 代码质量工具 | `eslint` `stylelint` `prettier` `editorconfig`（多选） | 全选 |
 | 9 | 开发工具适配 | `qoder` `cursor` `claude-code` `vscode` `codebuddy-cn` `trae` `idea`（多选，至少一个） | `qoder` |
 | 10 | 内置 Skills | 仅展示与框架、路由和状态管理匹配的推荐项 | 推荐项默认选中 |
-| 11 | MCP 服务 | `context7` `sequential-thinking` `filesystem` `exa-search`（多选） | 不选 |
+| 11 | MCP 服务 | `context7` `exa-search`（多选） | 不选 |
 
 ### 完成后生成了什么
 
@@ -75,7 +75,7 @@ fe-kit init \
   --lint-tools eslint,prettier,editorconfig \
   --dev-tools qoder,cursor \
   --skills design-taste-frontend,frontend-patterns \
-  --mcp-servers context7,sequential-thinking \
+  --mcp-servers context7 \
   --feature-domains auth,dashboard \
   --package-manager pnpm \
   --git-init true \
@@ -98,12 +98,17 @@ fe-kit init \
 | `--skills` | 逗号分隔 skill id | 按框架推荐 |
 | `--mcp-servers` | 逗号分隔 mcp id | 空 |
 | `--feature-domains` | 逗号分隔业务域 | 空 |
+| `--app-type` | `web-app` / `admin` / `portal` | `web-app` |
+| `--preset` | `minimal` / `standard` / `enterprise` | `standard` |
+| `--unit-testing` | `none` / `vitest` | 随 Preset |
+| `--e2e-testing` | `none` / `playwright` | 随 Preset |
 | `--install` | 是否安装依赖 | `true` |
-| `--package-manager` | `pnpm`/`npm`/`yarn`/`bun` | 按 lockfile 推断 |
+| `--package-manager` | `pnpm`/`npm`/`yarn`/`bun` | `pnpm` |
 | `--git-init` | 是否执行 `git init` | `false` |
 | `--git-commit` | 是否创建首提交 | `false` |
 | `--git-message` | 首提交信息 | `chore: initialize project with fe-kit` |
 | `--yes` | 跳过所有交互，用默认值或参数值 | — |
+| `--dry-run` | 只显示计划，不写入文件 | — |
 
 ---
 

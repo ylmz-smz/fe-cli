@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'fs-extra';
 import { qoderAdapter } from '../src/adapters/qoder.js';
+import { getMcpById } from '../src/mcp/catalog.js';
 
 test('Qoder adapter writes rules, copies complete skills, and merges MCP config', async () => {
   const projectRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'fe-kit-qoder-'));
@@ -27,11 +28,9 @@ test('Qoder adapter writes rules, copies complete skills, and merges MCP config'
       content: '# Demo skill',
       sourcePath,
     }];
-    const mcp = [{
-      id: 'context7',
-      label: 'Context7',
-      config: { command: 'npx', args: ['-y', '@upstash/context7-mcp@latest'] },
-    }];
+    const context7 = getMcpById('context7');
+    assert.ok(context7);
+    const mcp = [context7];
 
     await qoderAdapter.applySkills(ctx, skills);
     await qoderAdapter.applyMcp(ctx, mcp);
@@ -47,12 +46,17 @@ test('Qoder adapter writes rules, copies complete skills, and merges MCP config'
       path.join(projectRoot, '.qoder', 'rules', 'common-typescript.md'),
       'utf8',
     );
-    assert.match(rule, /^---\ntrigger: always_on\n---/);
+    assert.match(rule, /^---\ntrigger: glob\nglob:\n/);
 
     const mcpConfig = await fs.readJson(path.join(projectRoot, '.mcp.json'));
     assert.equal(mcpConfig.custom, true);
     assert.equal(mcpConfig.mcpServers.existing.command, 'existing-server');
     assert.equal(mcpConfig.mcpServers.context7.command, 'npx');
+    mcpConfig.mcpServers.context7.command = 'team-context7';
+    await fs.writeJson(path.join(projectRoot, '.mcp.json'), mcpConfig);
+    await qoderAdapter.applyMcp(ctx, mcp);
+    const repeatedMcpConfig = await fs.readJson(path.join(projectRoot, '.mcp.json'));
+    assert.equal(repeatedMcpConfig.mcpServers.context7.command, 'team-context7');
 
     await fs.writeFile(path.join(targetSkill, 'SKILL.md'), '# Team customization\n', 'utf8');
     await fs.writeFile(
@@ -85,11 +89,13 @@ test('Qoder adapter refuses to overwrite malformed MCP JSON', async () => {
 
   try {
     await fs.writeFile(configPath, '{ invalid json', 'utf8');
+    const context7 = getMcpById('context7');
+    assert.ok(context7);
 
     await assert.rejects(
       qoderAdapter.applyMcp(
         { projectRoot, framework: 'react' },
-        [{ id: 'context7', label: 'Context7', config: { command: 'npx' } }],
+        [context7],
       ),
       /Invalid JSON/,
     );

@@ -13,6 +13,7 @@ import { generateQualityTooling } from '../generators/quality-generator.js';
 import { applyAdapters } from '../core/apply-adapters.js';
 import { logger } from '../utils/index.js';
 import { DEV_TOOL_LABELS } from '../constants/tools.js';
+import type { Router, StateManagement } from '../types/project-profile.js';
 
 export async function enhanceCommand(options: EnhanceCommandOptions = {}): Promise<void> {
   logger.section('fe-kit enhance');
@@ -49,6 +50,8 @@ export async function enhanceCommand(options: EnhanceCommandOptions = {}): Promi
   logger.section('Configure editors');
   await applyAdapters(projectRoot, {
     framework: stack.framework,
+    router: stack.router as Router | undefined,
+    stateManagement: stack.stateManagement as StateManagement | undefined,
     ...answers,
   });
   await updateFeKitMeta(projectRoot, classicDetection ?? stack, answers);

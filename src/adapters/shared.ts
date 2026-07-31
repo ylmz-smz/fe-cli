@@ -1,7 +1,6 @@
 import path from 'node:path';
 import fs from 'fs-extra';
 import type { McpSelection, SkillSelection } from './types.js';
-import { mergeConfig } from '../core/merge-config.js';
 import { readJsonSafe, writeJsonSafe } from '../utils/fs.js';
 
 export async function copySkills(
@@ -34,13 +33,25 @@ export async function copySkills(
 export async function mergeMcpServers(
   configPath: string,
   mcp: McpSelection[],
-): Promise<void> {
+  section = 'mcpServers',
+): Promise<{ written: number; preserved: number }> {
   const existing = (await readJsonSafe<Record<string, unknown>>(configPath)) ?? {};
-  const mcpServers = (existing.mcpServers as Record<string, unknown>) ?? {};
+  const mcpServers =
+    existing[section] && typeof existing[section] === 'object' && !Array.isArray(existing[section])
+      ? { ...(existing[section] as Record<string, unknown>) }
+      : {};
+  let written = 0;
+  let preserved = 0;
 
   for (const server of mcp) {
-    mcpServers[server.id] = server.config;
+    if (Object.hasOwn(mcpServers, server.id)) {
+      preserved += 1;
+    } else {
+      mcpServers[server.id] = server.config;
+      written += 1;
+    }
   }
 
-  await writeJsonSafe(configPath, mergeConfig(existing, { mcpServers }));
+  await writeJsonSafe(configPath, { ...existing, [section]: mcpServers });
+  return { written, preserved };
 }

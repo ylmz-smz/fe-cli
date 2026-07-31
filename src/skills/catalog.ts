@@ -3,7 +3,6 @@ import fs from 'fs-extra';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  EXCLUDED_SKILL_DIRS,
   getRecommendedSkillIds,
   type SkillRecommendationContext,
 } from './config.js';
@@ -67,9 +66,7 @@ function loadSkillsFromDir(): SkillDefinition[] {
   if (!pathExistsSync(dir)) return [];
 
   const entries = readdirSync(dir, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && !EXCLUDED_SKILL_DIRS.includes(
-      d.name as (typeof EXCLUDED_SKILL_DIRS)[number],
-    ))
+    .filter((d) => d.isDirectory())
     .map((d) => d.name)
     .sort((a, b) => a.localeCompare(b));
 

@@ -30,7 +30,15 @@ test('initializeProject runs the full init pipeline for a React Vite project', a
 
     const instructions = await fs.readFile(path.join(projectPath, '.github', 'copilot-instructions.md'), 'utf8');
     assert.match(instructions, /pipeline-app/);
-    assert.match(instructions, /React Component Conventions/);
+    assert.match(instructions, /AGENTS\.md/);
+
+    const componentInstructions = await fs.readFile(
+      path.join(projectPath, '.github', 'instructions', 'react-component-conventions.instructions.md'),
+      'utf8',
+    );
+    assert.match(componentInstructions, /React Component Conventions/);
+    assert.match(componentInstructions, /applyTo:/);
+    assert.equal(await fs.pathExists(path.join(projectPath, 'AGENTS.md')), true);
 
     const projectMeta = await fs.readJson(path.join(projectPath, '.fe-kit', 'project.json'));
     assert.deepEqual(projectMeta.featureDomains, ['auth']);
@@ -56,6 +64,10 @@ test('initCommand supports non-interactive options mode', async () => {
       skills: [],
       mcpServers: [],
       featureDomains: ['auth'],
+      appType: 'admin',
+      preset: 'enterprise',
+      unitTesting: 'vitest',
+      e2eTesting: 'playwright',
       yes: true,
       install: false,
     });
@@ -66,6 +78,72 @@ test('initCommand supports non-interactive options mode', async () => {
     const projectMeta = await fs.readJson(path.join(projectPath, '.fe-kit', 'project.json'));
     assert.equal(projectMeta.framework, 'react');
     assert.equal(projectMeta.bundler, 'vite');
+    assert.equal(projectMeta.appType, 'admin');
+    assert.equal(projectMeta.preset, 'enterprise');
+    assert.deepEqual(projectMeta.testing, { unit: 'vitest', e2e: 'playwright' });
+  } finally {
+    await fs.remove(tmpRoot);
+  }
+});
+
+test('initCommand dry-run does not write to the filesystem', async () => {
+  const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'fe-kit-init-dry-run-'));
+  const projectPath = path.join(tmpRoot, 'dry-run-app');
+
+  try {
+    await initCommand({
+      projectName: 'dry-run-app',
+      projectPath,
+      framework: 'react',
+      router: 'none',
+      stateManagement: 'none',
+      bundler: 'vite',
+      lintTools: ['eslint'],
+      devTools: ['qoder'],
+      skills: [],
+      mcpServers: [],
+      featureDomains: [],
+      yes: true,
+      dryRun: true,
+    });
+
+    assert.equal(await fs.pathExists(projectPath), false);
+  } finally {
+    await fs.remove(tmpRoot);
+  }
+});
+
+test('initCommand cancellation does not create a partial project', async () => {
+  const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'fe-kit-init-cancel-'));
+  const projectPath = path.join(tmpRoot, 'cancelled-app');
+
+  try {
+    const prompts = (await import('prompts')).default;
+    prompts.inject([false]);
+
+    await initCommand({
+      projectName: 'cancelled-app',
+      projectPath,
+      appType: 'web-app',
+      preset: 'minimal',
+      framework: 'react',
+      router: 'none',
+      stateManagement: 'none',
+      bundler: 'vite',
+      unitTesting: 'none',
+      e2eTesting: 'none',
+      lintTools: ['eslint'],
+      devTools: ['qoder'],
+      skills: [],
+      mcpServers: [],
+      featureDomains: [],
+      packageManager: 'pnpm',
+      install: false,
+      gitInit: false,
+      gitCommit: false,
+    });
+
+    assert.equal(await fs.pathExists(projectPath), false);
   } finally {
     await fs.remove(tmpRoot);
   }

@@ -78,7 +78,7 @@ function tryGitCommit({ nextVersion }) {
     execFileSync('git', ['commit', '-m', message], { cwd: projectRoot, stdio: 'inherit' });
     console.log(`[bump-version] Committed: ${message}`);
     return true;
-  } catch (e) {
+  } catch {
     console.error('[bump-version] Git commit failed; version file was still updated.');
     process.exitCode = 1;
     return false;
@@ -101,7 +101,7 @@ function tryGitPush() {
 
     execFileSync('git', ['push', '-u', 'origin', 'HEAD'], { cwd: projectRoot, stdio: 'inherit' });
     console.log('[bump-version] Pushed with -u origin HEAD');
-  } catch (e) {
+  } catch {
     console.error('[bump-version] Git push failed; commit was still created.');
     process.exitCode = 1;
   }
@@ -190,4 +190,3 @@ async function main() {
 }
 
 await main();
-

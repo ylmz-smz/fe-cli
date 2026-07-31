@@ -2,7 +2,6 @@ import { defineConfig } from 'tsup';
 import { copyFileSync, mkdirSync, readdirSync, rmSync, statSync } from 'fs';
 import { join } from 'path';
 import pkg from './package.json';
-import { EXCLUDED_SKILL_DIRS } from './src/skills/config';
 
 function copyDirSync(src: string, dest: string) {
   mkdirSync(dest, { recursive: true });
@@ -23,10 +22,7 @@ function copySkillDirs(src: string, dest: string) {
   mkdirSync(dest, { recursive: true });
   for (const entry of readdirSync(src)) {
     const srcPath = join(src, entry);
-    if (
-      statSync(srcPath).isDirectory() &&
-      !EXCLUDED_SKILL_DIRS.includes(entry as (typeof EXCLUDED_SKILL_DIRS)[number])
-    ) {
+    if (statSync(srcPath).isDirectory()) {
       copyDirSync(srcPath, join(dest, entry));
     }
   }

@@ -23,6 +23,15 @@ export const SCAFFOLD_VERSIONS = {
     vueTsconfig: '^0.9.1',
     nodeTypes: '^24.12.2',
   },
+  testing: {
+    vitest: '^4.1.10',
+    jsdom: '^27.4.0',
+    testingLibraryDom: '^10.0.0',
+    testingLibraryReact: '^16.3.2',
+    testingLibraryVue: '^8.1.0',
+    vueCompilerSfc: '^3.5.32',
+    playwright: '^1.62.1',
+  },
   bundler: {
     vite: '^8.0.8',
     vitePluginReact: '^6.0.0',

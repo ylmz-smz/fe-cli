@@ -1,11 +1,9 @@
 import path from 'node:path';
-import fs from 'fs-extra';
 import type { ToolAdapter } from './types.js';
-import { readJsonSafe, writeJsonSafe } from '../utils/fs.js';
-import { mergeConfig } from '../core/merge-config.js';
 import { TOOL_CONFIG_PATHS } from '../core/paths.js';
 import { writeCursorRules } from '../core/rule-writers.js';
 import { logger } from '../utils/logger.js';
+import { mergeMcpServers } from './shared.js';
 
 export const cursorAdapter: ToolAdapter = {
   id: 'cursor',
@@ -18,21 +16,15 @@ export const cursorAdapter: ToolAdapter = {
   async applyMcp(ctx, mcp) {
     if (mcp.length === 0) return;
     const configPath = path.join(ctx.projectRoot, TOOL_CONFIG_PATHS.cursor, 'mcp.json');
-    await fs.ensureDir(path.dirname(configPath));
-
-    const existing = (await readJsonSafe<Record<string, unknown>>(configPath)) ?? {};
-    const mcpSection = (existing.mcpServers as Record<string, unknown>) ?? {};
-
-    for (const m of mcp) {
-      mcpSection[m.id] = m.config;
+    const result = await mergeMcpServers(configPath, mcp);
+    logger.success(`Cursor: added ${result.written} MCP server(s) to .cursor/mcp.json`);
+    if (result.preserved > 0) {
+      logger.warn(`Cursor: preserved ${result.preserved} existing MCP server(s)`);
     }
-
-    await writeJsonSafe(configPath, mergeConfig(existing, { mcpServers: mcpSection }));
-    logger.success('Cursor: MCP config written to .cursor/mcp.json');
   },
 
   async applyRules(ctx) {
-    await writeCursorRules(ctx.projectRoot, ctx.framework);
+    await writeCursorRules(ctx.projectRoot, ctx.framework, ctx);
     logger.success('Cursor: rules written to .cursor/rules/*.mdc');
   },
 };

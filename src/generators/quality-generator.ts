@@ -3,8 +3,13 @@ import fs from 'fs-extra';
 import type { StackDetection, StackFramework } from '../core/detect-stack.js';
 import type { QualityTool } from '../constants/lint.js';
 import { logger } from '../utils/logger.js';
+import { SCAFFOLD_VERSIONS } from '../constants/dependency-versions.js';
 
-type Generator = (root: string, stack: StackDetection) => Promise<void>;
+type Generator = (
+  root: string,
+  stack: StackDetection,
+  packageManager?: string,
+) => Promise<void>;
 
 const GENERATORS: Record<QualityTool, Generator> = {
   eslint: generateEslint,
@@ -18,9 +23,10 @@ export async function generateQualityTooling(
   root: string,
   stack: StackDetection,
   tools: QualityTool[],
+  packageManager = 'pnpm',
 ): Promise<void> {
   for (const tool of tools) {
-    await GENERATORS[tool](root, stack);
+    await GENERATORS[tool](root, stack, packageManager);
   }
 }
 
@@ -43,32 +49,24 @@ async function generateEslint(root: string, stack: StackDetection): Promise<void
   }
 
   addFrameworkEslintDeps(devDeps, stack.framework);
-  addBundlerEslintPlugin(devDeps, stack);
 
   pkg.devDependencies = devDeps;
   await writePkg(root, pkg);
 
   const configContent = buildEslintConfig(stack);
-  await fs.writeFile(path.join(root, 'eslint.config.mjs'), configContent, 'utf-8');
+  await fs.writeFile(path.join(root, 'eslint.config.mjs'), `${configContent}\n`, 'utf-8');
   logger.success('ESLint 9 flat config generated');
 }
 
 function addFrameworkEslintDeps(devDeps: Record<string, string>, fw: StackFramework): void {
   if (fw === 'vue' || fw === 'nuxt') {
     devDeps['eslint-plugin-vue'] = '^10.0.0';
-  } else if (fw === 'react' || fw === 'next') {
+  } else if (fw === 'react') {
     devDeps['eslint-plugin-react-hooks'] = '^5.2.0';
     devDeps['eslint-plugin-react-refresh'] = '^0.4.0';
-  }
-}
-
-function addBundlerEslintPlugin(devDeps: Record<string, string>, stack: StackDetection): void {
-  if (stack.projectKind !== 'frontend') return;
-
-  if (stack.bundler === 'vite') {
-    devDeps['vite-plugin-eslint2'] = '^5.0.0';
-  } else if (stack.bundler === 'webpack' || stack.bundler === 'rspack') {
-    devDeps['eslint-webpack-plugin'] = '^4.2.0';
+  } else if (fw === 'next') {
+    devDeps['eslint-plugin-react-hooks'] = '^5.2.0';
+    devDeps['@next/eslint-plugin-next'] = SCAFFOLD_VERSIONS.framework.next;
   }
 }
 
@@ -76,8 +74,24 @@ function buildEslintConfig(stack: StackDetection): string {
   const fw = stack.framework;
 
   if (fw === 'vue' || fw === 'nuxt') return buildVueEslintConfig(stack);
-  if (fw === 'react' || fw === 'next') return buildReactEslintConfig(stack);
+  if (fw === 'next') return buildNextEslintConfig(stack);
+  if (fw === 'react') return buildReactEslintConfig(stack);
   return buildGenericEslintConfig(stack);
+}
+
+function eslintConfigStart(stack: StackDetection): string[] {
+  return stack.hasTypeScript
+    ? [
+        'export default tseslint.config(',
+        "  { ignores: ['node_modules/**', 'dist/**', '.next/**', 'coverage/**'] },",
+        '  js.configs.recommended,',
+        '  ...tseslint.configs.recommended,',
+      ]
+    : [
+        'export default [',
+        "  { ignores: ['node_modules/**', 'dist/**', '.next/**', 'coverage/**'] },",
+        '  js.configs.recommended,',
+      ];
 }
 
 function buildVueEslintConfig(stack: StackDetection): string {
@@ -86,13 +100,7 @@ function buildVueEslintConfig(stack: StackDetection): string {
     ...(stack.hasTypeScript ? ["import tseslint from 'typescript-eslint';"] : []),
     "import pluginVue from 'eslint-plugin-vue';",
     '',
-    ...(stack.hasTypeScript
-      ? [
-          'export default tseslint.config(',
-          '  js.configs.recommended,',
-          '  ...tseslint.configs.recommended,',
-        ]
-      : ['export default [', '  js.configs.recommended,']),
+    ...eslintConfigStart(stack),
     "  ...pluginVue.configs['flat/recommended'],",
     ...(stack.hasTypeScript
       ? [
@@ -100,6 +108,9 @@ function buildVueEslintConfig(stack: StackDetection): string {
           "    files: ['**/*.vue'],",
           '    languageOptions: {',
           '      parserOptions: { parser: tseslint.parser },',
+          '    },',
+          '    rules: {',
+          "      'vue/multi-word-component-names': 'off',",
           '    },',
           '  },',
           ');',
@@ -117,13 +128,7 @@ function buildReactEslintConfig(stack: StackDetection): string {
     "import reactRefresh from 'eslint-plugin-react-refresh';",
     "import globals from 'globals';",
     '',
-    ...(stack.hasTypeScript
-      ? [
-          'export default tseslint.config(',
-          '  js.configs.recommended,',
-          '  ...tseslint.configs.recommended,',
-        ]
-      : ['export default [', '  js.configs.recommended,']),
+    ...eslintConfigStart(stack),
     '  {',
     "    files: ['**/*.{ts,tsx,js,jsx}'],",
     '    plugins: {',
@@ -143,19 +148,42 @@ function buildReactEslintConfig(stack: StackDetection): string {
   return lines.join('\n');
 }
 
+function buildNextEslintConfig(stack: StackDetection): string {
+  const lines = [
+    "import js from '@eslint/js';",
+    ...(stack.hasTypeScript ? ["import tseslint from 'typescript-eslint';"] : []),
+    "import reactHooks from 'eslint-plugin-react-hooks';",
+    "import nextPlugin from '@next/eslint-plugin-next';",
+    "import globals from 'globals';",
+    '',
+    ...eslintConfigStart(stack),
+    '  {',
+    "    files: ['**/*.{ts,tsx,js,jsx}'],",
+    '    plugins: {',
+    "      'react-hooks': reactHooks,",
+    "      '@next/next': nextPlugin,",
+    '    },',
+    '    languageOptions: {',
+    '      globals: globals.browser,',
+    '    },',
+    '    rules: {',
+    '      ...reactHooks.configs.recommended.rules,',
+    '      ...nextPlugin.configs.recommended.rules,',
+    "      ...nextPlugin.configs['core-web-vitals'].rules,",
+    '    },',
+    '  },',
+    ...(stack.hasTypeScript ? [');'] : ['];']),
+  ];
+  return lines.join('\n');
+}
+
 function buildGenericEslintConfig(stack: StackDetection): string {
   const lines = [
     "import js from '@eslint/js';",
     ...(stack.hasTypeScript ? ["import tseslint from 'typescript-eslint';"] : []),
     "import globals from 'globals';",
     '',
-    ...(stack.hasTypeScript
-      ? [
-          'export default tseslint.config(',
-          '  js.configs.recommended,',
-          '  ...tseslint.configs.recommended,',
-        ]
-      : ['export default [', '  js.configs.recommended,']),
+    ...eslintConfigStart(stack),
     '  {',
     "    files: ['**/*.{ts,js}'],",
     '    languageOptions: {',
@@ -222,6 +250,26 @@ async function generatePrettier(root: string): Promise<void> {
     printWidth: 100,
   };
   await fs.writeJson(path.join(root, '.prettierrc.json'), config, { spaces: 2 });
+  await fs.writeFile(
+    path.join(root, '.prettierignore'),
+    [
+      'node_modules',
+      'dist',
+      '.next',
+      'coverage',
+      '.fe-kit',
+      '.qoder',
+      '.cursor',
+      '.claude',
+      '.mcp.json',
+      '.github/instructions',
+      'docs/bootstrap',
+      'pnpm-lock.yaml',
+      'tsconfig.json',
+      '',
+    ].join('\n'),
+    'utf-8',
+  );
   logger.success('Prettier config generated');
 }
 
@@ -250,7 +298,11 @@ async function generateEditorConfig(root: string): Promise<void> {
 // commitlint
 // ---------------------------------------------------------------------------
 
-async function generateCommitlint(root: string, stack: StackDetection): Promise<void> {
+async function generateCommitlint(
+  root: string,
+  stack: StackDetection,
+  packageManager = 'pnpm',
+): Promise<void> {
   const pkg = await readPkg(root);
   const devDeps: Record<string, string> = {
     ...(pkg.devDependencies as Record<string, string> | undefined),
@@ -278,7 +330,7 @@ async function generateCommitlint(root: string, stack: StackDetection): Promise<
   await fs.writeFile(path.join(root, configName), configContent, 'utf-8');
 
   await fs.ensureDir(path.join(root, '.husky'));
-  const hookContent = 'npx --no -- commitlint --edit "$1"\n';
+  const hookContent = `${packageManager} exec commitlint --edit "$1"\n`;
   await fs.writeFile(path.join(root, '.husky', 'commit-msg'), hookContent, 'utf-8');
 
   if (!stack.hasGit) {

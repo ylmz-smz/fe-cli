@@ -1,6 +1,6 @@
 {
   "name": "fe-kit-cli",
-  "version": "0.0.12",
+  "version": "1.0.0",
   "description": "Frontend project scaffold CLI - init, enhance, and manage dev tools, skills, MCP, and framework rules.",
   "type": "module",
   "packageManager": "pnpm@9.15.9",
@@ -12,9 +12,9 @@
     "dev": "tsup --watch",
     "start": "node dist/cli.mjs",
     "test": "node --import tsx --test",
-    "test:smoke:detect": "node scripts/smoke-detect.mjs",
     "test:smoke:templates": "node scripts/smoke-templates.mjs",
-    "test:smoke": "pnpm run build && pnpm run test:smoke:detect && pnpm run test:smoke:templates",
+    "test:smoke": "pnpm run build && pnpm run test:smoke:templates",
+    "lint": "eslint src test scripts tsup.config.ts",
     "typecheck": "tsc --noEmit",
     "bump:version": "node scripts/bump-version.mjs",
     "changeset": "changeset",
@@ -31,7 +31,10 @@
     "registry": "https://registry.npmjs.org/"
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md",
+    "docs/fe-kit-cli-operation-manual.md",
+    "docs/migration-0.0.13.md"
   ],
   "keywords": [
     "cli",
@@ -47,7 +50,6 @@
   "license": "MIT",
   "dependencies": {
     "commander": "^13.1.0",
-    "deepmerge": "^4.3.1",
     "fs-extra": "^11.3.0",
     "picocolors": "^1.1.1",
     "prompts": "^2.4.2"

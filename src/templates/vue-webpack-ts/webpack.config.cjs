@@ -28,10 +28,7 @@ module.exports = {
       { test: /\.css$/, use: ['style-loader', 'css-loader'] },
     ],
   },
-  plugins: [
-    new VueLoaderPlugin(),
-    new HtmlWebpackPlugin({ template: './index.html' }),
-  ],
+  plugins: [new VueLoaderPlugin(), new HtmlWebpackPlugin({ template: './index.html' })],
   devServer: {
     port: 3000,
     hot: true,

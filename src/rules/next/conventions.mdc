@@ -1,0 +1,12 @@
+---
+description: Next.js App Router conventions
+globs: app/**/*.{ts,tsx}
+alwaysApply: false
+---
+# Next.js App Router
+
+- Routes and layouts live under the root `app/` directory.
+- Prefer Server Components.
+- Add `use client` only when browser APIs, state, or event handlers require it.
+- Use `loading.tsx`, `error.tsx`, and `not-found.tsx` for route states when needed.
+- Keep route definitions in the App Router instead of adding a parallel route registry.

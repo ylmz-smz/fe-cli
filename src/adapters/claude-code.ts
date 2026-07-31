@@ -26,15 +26,18 @@ export const claudeCodeAdapter: ToolAdapter = {
   async applyMcp(ctx, mcp) {
     if (mcp.length === 0) return;
     const configPath = path.join(ctx.projectRoot, '.mcp.json');
-    await mergeMcpServers(configPath, mcp);
-    logger.success('Claude Code: MCP config written to .mcp.json');
+    const result = await mergeMcpServers(configPath, mcp);
+    logger.success(`Claude Code: added ${result.written} MCP server(s) to .mcp.json`);
+    if (result.preserved > 0) {
+      logger.warn(`Claude Code: preserved ${result.preserved} existing MCP server(s)`);
+    }
   },
 
   async applyRules(ctx) {
     const rulesDir = path.join(ctx.projectRoot, TOOL_CONFIG_PATHS['claude-code'], 'rules');
     await fs.ensureDir(rulesDir);
 
-    const rules = await loadRuleSources(ctx.framework);
+    const rules = await loadRuleSources(ctx.framework, ctx);
     for (const rule of rules) {
       const filename = `${rule.category}-${rule.name}.md`;
       await fs.writeFile(path.join(rulesDir, filename), rule.content + '\n', 'utf-8');

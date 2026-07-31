@@ -4,6 +4,7 @@ import fs from 'fs-extra';
 import type { Framework } from '../constants/frameworks.js';
 import type { StackFramework } from './detect-stack.js';
 import { logger } from '../utils/logger.js';
+import type { Router, StateManagement } from '../types/project-profile.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -35,6 +36,30 @@ export interface RuleFile {
   content: string;
 }
 
+export interface RuleCapabilities {
+  router?: Router;
+  stateManagement?: StateManagement;
+}
+
+export function selectedRuleCategories(
+  framework: Framework | StackFramework,
+  capabilities?: RuleCapabilities,
+): string[] {
+  const categories = ['common'];
+  if (framework === 'vue' || framework === 'nuxt') categories.push('vue');
+  if (framework === 'react' || framework === 'next') categories.push('react');
+  if (framework === 'next') categories.push('next');
+
+  if (capabilities?.router && capabilities.router !== 'none') {
+    categories.push(capabilities.router);
+  }
+  if (capabilities?.stateManagement && capabilities.stateManagement !== 'none') {
+    categories.push(capabilities.stateManagement);
+  }
+
+  return categories;
+}
+
 function stripFrontmatter(raw: string): string {
   if (!raw.startsWith('---')) return raw.trim();
   const end = raw.indexOf('\n---', 3);
@@ -42,27 +67,17 @@ function stripFrontmatter(raw: string): string {
   return raw.slice(end + '\n---'.length).replace(/^\s*\n+/, '').trimEnd();
 }
 
-function mapFrameworkDir(fw: Framework | StackFramework): string | null {
-  if (fw === 'vue' || fw === 'nuxt') return 'vue';
-  if (fw === 'react' || fw === 'next') return 'react';
-  return null;
-}
-
 export async function loadRuleSources(
   framework: Framework | StackFramework,
+  capabilities?: RuleCapabilities,
 ): Promise<RuleFile[]> {
   const srcBase = rulesSourceDir();
   if (!(await fs.pathExists(srcBase))) {
     logger.warn(`Rules source directory not found: ${srcBase}`);
     return [];
   }
-  const fwDir = mapFrameworkDir(framework);
-  const dirs: { dir: string; category: string }[] = [
-    { dir: path.join(srcBase, 'common'), category: 'common' },
-  ];
-  if (fwDir) {
-    dirs.push({ dir: path.join(srcBase, fwDir), category: fwDir });
-  }
+  const dirs = selectedRuleCategories(framework, capabilities)
+    .map((category) => ({ dir: path.join(srcBase, category), category }));
 
   const rules: RuleFile[] = [];
   for (const { dir, category } of dirs) {
@@ -71,9 +86,10 @@ export async function loadRuleSources(
     for (const file of files) {
       const ext = path.extname(file).toLowerCase();
       if (ext !== '.md' && ext !== '.mdc') continue;
+      const name = path.basename(file, ext);
       const raw = await fs.readFile(path.join(dir, file), 'utf-8');
       rules.push({
-        name: path.basename(file, ext),
+        name,
         category,
         content: stripFrontmatter(raw),
       });
@@ -88,7 +104,7 @@ function toMdcContent(rule: RuleFile, globs?: string[]): string {
     '---',
     `description: ${rule.category}/${rule.name} conventions`,
     ...(globLine ? [globLine] : []),
-    'alwaysApply: true',
+    'alwaysApply: false',
     '---',
     '',
     rule.content,
@@ -98,20 +114,42 @@ function toMdcContent(rule: RuleFile, globs?: string[]): string {
 }
 
 function toQoderContent(rule: RuleFile): string {
-  return ['---', 'trigger: always_on', '---', '', rule.content, ''].join('\n');
+  const globs = ruleGlobs(rule);
+  return [
+    '---',
+    'trigger: glob',
+    'glob:',
+    ...globs.map((glob) => `  - ${JSON.stringify(glob)}`),
+    '---',
+    '',
+    rule.content,
+    '',
+  ].join('\n');
 }
 
-function ruleGlobs(rule: RuleFile): string[] | undefined {
-  if (rule.category === 'react') return ['**/*.{tsx,jsx,ts,js}'];
-  if (rule.category === 'vue') return ['**/*.{vue,ts,js}'];
-  return undefined;
+function ruleGlobs(rule: RuleFile): string[] {
+  const globs: Record<string, string[]> = {
+    common: ['**/*.{ts,tsx,vue}'],
+    react: ['**/*.{ts,tsx}'],
+    'react-router': ['src/router/**/*.{ts,tsx}'],
+    vue: ['**/*.{ts,vue}'],
+    'vue-router': ['src/router/**/*.{ts,vue}'],
+    pinia: ['src/stores/**/*.{ts,vue}'],
+    vuex: ['src/stores/**/*.{ts,vue}'],
+    next: ['app/**/*.{ts,tsx}'],
+    'redux-toolkit': ['src/stores/**/*.{ts,tsx}'],
+    zustand: ['src/stores/**/*.{ts,tsx}'],
+    mobx: ['src/stores/**/*.{ts,tsx}'],
+  };
+  return globs[rule.category] ?? ['**/*'];
 }
 
 export async function writeCursorRules(
   projectRoot: string,
   framework: Framework | StackFramework,
+  capabilities?: RuleCapabilities,
 ): Promise<void> {
-  const rules = await loadRuleSources(framework);
+  const rules = await loadRuleSources(framework, capabilities);
   const dir = path.join(projectRoot, '.cursor', 'rules');
   await fs.ensureDir(dir);
 
@@ -124,8 +162,9 @@ export async function writeCursorRules(
 export async function writeQoderRules(
   projectRoot: string,
   framework: Framework | StackFramework,
+  capabilities?: RuleCapabilities,
 ): Promise<{ written: number; preserved: number }> {
-  const rules = await loadRuleSources(framework);
+  const rules = await loadRuleSources(framework, capabilities);
   const dir = path.join(projectRoot, '.qoder', 'rules');
   await fs.ensureDir(dir);
   let written = 0;
@@ -150,8 +189,9 @@ export async function writeQoderRules(
 export async function writeCodeBuddyRules(
   projectRoot: string,
   framework: Framework | StackFramework,
+  capabilities?: RuleCapabilities,
 ): Promise<void> {
-  const rules = await loadRuleSources(framework);
+  const rules = await loadRuleSources(framework, capabilities);
   const dir = path.join(projectRoot, '.codebuddy', 'rules');
   await fs.ensureDir(dir);
 
@@ -164,24 +204,23 @@ export async function writeCodeBuddyRules(
 export async function writeCopilotInstructions(
   projectRoot: string,
   framework: Framework | StackFramework,
+  capabilities?: RuleCapabilities,
 ): Promise<void> {
-  const rules = await loadRuleSources(framework);
-  const dir = path.join(projectRoot, '.github');
+  const rules = await loadRuleSources(framework, capabilities);
+  const dir = path.join(projectRoot, '.github', 'instructions');
   await fs.ensureDir(dir);
 
-  const instructionsPath = path.join(dir, 'copilot-instructions.md');
-  const existing = (await fs.pathExists(instructionsPath))
-    ? (await fs.readFile(instructionsPath, 'utf-8')).trimEnd()
-    : '# Project Coding Guidelines';
-
-  const rulesBlock = [
-    '## Framework Rules',
-    '',
-    ...rules.flatMap((rule) => [rule.content, '']),
-  ].join('\n').trimEnd();
-
-  const baseWithoutRules = existing.replace(/\n+## Framework Rules[\s\S]*$/, '').trimEnd();
-  const body = [baseWithoutRules, '', rulesBlock, ''].join('\n');
-
-  await fs.writeFile(instructionsPath, body, 'utf-8');
+  for (const rule of rules) {
+    const target = path.join(dir, `${rule.category}-${rule.name}.instructions.md`);
+    if (await fs.pathExists(target)) continue;
+    const content = [
+      '---',
+      `applyTo: ${JSON.stringify(ruleGlobs(rule).join(','))}`,
+      '---',
+      '',
+      rule.content,
+      '',
+    ].join('\n');
+    await fs.writeFile(target, content, 'utf-8');
+  }
 }

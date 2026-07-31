@@ -24,12 +24,15 @@ export const qoderAdapter: ToolAdapter = {
 
   async applyMcp(ctx, mcp) {
     if (mcp.length === 0) return;
-    await mergeMcpServers(path.join(ctx.projectRoot, '.mcp.json'), mcp);
-    logger.success('Qoder: MCP config written to .mcp.json');
+    const result = await mergeMcpServers(path.join(ctx.projectRoot, '.mcp.json'), mcp);
+    logger.success(`Qoder: added ${result.written} MCP server(s) to .mcp.json`);
+    if (result.preserved > 0) {
+      logger.warn(`Qoder: preserved ${result.preserved} existing MCP server(s)`);
+    }
   },
 
   async applyRules(ctx) {
-    const result = await writeQoderRules(ctx.projectRoot, ctx.framework);
+    const result = await writeQoderRules(ctx.projectRoot, ctx.framework, ctx);
     if (result.written > 0) {
       logger.success(`Qoder: wrote ${result.written} rule(s) to .qoder/rules/`);
     } else {

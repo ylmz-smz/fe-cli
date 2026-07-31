@@ -1,0 +1,11 @@
+---
+description: Zustand store conventions
+globs: **/stores/**/*.{ts,tsx}
+alwaysApply: false
+---
+# Zustand
+
+- Keep one focused store per domain under `src/stores/`.
+- Read state through selectors to avoid unnecessary renders.
+- Keep actions next to the state they mutate.
+- Keep component-local UI state local.

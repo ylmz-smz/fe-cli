@@ -9,6 +9,7 @@ import { getSkillCatalog } from '../skills/catalog.js';
 import { getMcpCatalog } from '../mcp/catalog.js';
 import { readJsonSafe } from '../utils/fs.js';
 import type { SkillsMeta, McpMeta, ToolsMeta, ProjectMeta } from '../types/fe-kit-config.js';
+import { parseProjectProfile } from './project-profile.js';
 
 export interface EnhancePromptDefaults {
   devTools: DevToolId[];
@@ -84,11 +85,17 @@ export async function resolveEnhanceDefaults(
 
   const devTools = filterDevTools(toolsMeta?.selectedTools);
 
-  const lintTools = Array.isArray(projectMeta?.lintTools)
-    ? projectMeta.lintTools.map((tool) => LINT_TO_QUALITY[tool]).filter(Boolean)
+  const projectProfile = projectMeta ? parseProjectProfile(projectMeta) : undefined;
+  const lintTools = projectProfile
+    ? (Object.entries(projectProfile.quality)
+      .filter(([tool, enabled]) => tool !== 'commitlint' && enabled)
+      .map(([tool]) => LINT_TO_QUALITY[tool as LintTool])
+      .filter(Boolean))
     : [];
   const qualityTools = filterQualityTools(
-    commitlintEnabled ? [...lintTools, 'commitlint'] : lintTools,
+    commitlintEnabled || projectProfile?.quality.commitlint
+      ? [...lintTools, 'commitlint']
+      : lintTools,
   );
 
   const validSkillIds = new Set(getSkillCatalog().map((s) => s.id));

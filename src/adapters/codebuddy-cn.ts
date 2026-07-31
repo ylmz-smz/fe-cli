@@ -1,9 +1,8 @@
 import type { ToolAdapter } from './types.js';
 import path from 'node:path';
-import { readJsonSafe, writeJsonSafe } from '../utils/fs.js';
-import { mergeConfig } from '../core/merge-config.js';
 import { writeCodeBuddyRules } from '../core/rule-writers.js';
 import { logger } from '../utils/logger.js';
+import { mergeMcpServers } from './shared.js';
 
 export const codebuddyCnAdapter: ToolAdapter = {
   id: 'codebuddy-cn',
@@ -16,19 +15,15 @@ export const codebuddyCnAdapter: ToolAdapter = {
   async applyMcp(ctx, mcp) {
     if (mcp.length === 0) return;
     const configPath = path.join(ctx.projectRoot, '.mcp.json');
-    const existing = (await readJsonSafe<Record<string, unknown>>(configPath)) ?? {};
-    const mcpSection = (existing.mcpServers as Record<string, unknown>) ?? {};
-
-    for (const m of mcp) {
-      mcpSection[m.id] = m.config;
+    const result = await mergeMcpServers(configPath, mcp);
+    logger.success(`CodeBuddy: added ${result.written} MCP server(s) to .mcp.json`);
+    if (result.preserved > 0) {
+      logger.warn(`CodeBuddy: preserved ${result.preserved} existing MCP server(s)`);
     }
-
-    await writeJsonSafe(configPath, mergeConfig(existing, { mcpServers: mcpSection }));
-    logger.success('CodeBuddy: MCP config written to .mcp.json');
   },
 
   async applyRules(ctx) {
-    await writeCodeBuddyRules(ctx.projectRoot, ctx.framework);
+    await writeCodeBuddyRules(ctx.projectRoot, ctx.framework, ctx);
     logger.success('CodeBuddy: rules written to .codebuddy/rules/*.mdc');
   },
 };

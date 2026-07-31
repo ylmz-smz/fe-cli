@@ -24,9 +24,9 @@ class FakeRunner implements CommandRunner {
 }
 
 const silentLogger = {
-  step: (_msg: string): void => {},
-  success: (_msg: string): void => {},
-  warn: (_msg: string): void => {},
+  step: (): void => {},
+  success: (): void => {},
+  warn: (): void => {},
 };
 
 test('resolvePackageManager uses lockfile priority', async () => {
@@ -79,6 +79,31 @@ test('runPostInitTasks supports git init and initial commit', async () => {
       { command: 'git', args: ['add', '.'], cwd: root },
       { command: 'git', args: ['commit', '-m', 'chore: init repo'], cwd: root },
     ]);
+  } finally {
+    await fs.remove(root);
+  }
+});
+
+test('runPostInitTasks reports an actionable install recovery command', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fe-kit-post-init-failure-'));
+  const runner: CommandRunner = {
+    hasCommand: () => true,
+    run: () => {
+      throw new Error('registry unavailable');
+    },
+  };
+
+  try {
+    await assert.rejects(
+      runPostInitTasks(root, { packageManager: 'pnpm' }, runner, silentLogger),
+      (error: Error) => {
+        assert.match(error.message, /Completed: project files and AI configuration generated/);
+        assert.match(error.message, /Failed: pnpm install/);
+        assert.match(error.message, new RegExp(`Recover: cd ${JSON.stringify(root).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} && pnpm install`));
+        assert.match(error.message, /Then: pnpm dev/);
+        return true;
+      },
+    );
   } finally {
     await fs.remove(root);
   }

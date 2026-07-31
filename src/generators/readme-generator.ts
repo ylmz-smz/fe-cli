@@ -3,105 +3,106 @@ import fs from 'fs-extra';
 import type { InitAnswers } from '../types/selections.js';
 import { logger } from '../utils/logger.js';
 
-function scriptBlock(bundler: InitAnswers['bundler']): string {
-  if (bundler === 'next') {
-    return [
-      '- `pnpm dev`：启动 Next.js 开发服务器',
-      '- `pnpm build`：构建生产产物',
-      '- `pnpm start`：启动生产服务',
-    ].join('\n');
-  }
-
-  if (bundler === 'vite') {
-    return [
-      '- `pnpm dev`：启动开发服务器',
-      '- `pnpm build`：构建生产产物',
-      '- `pnpm preview`：本地预览生产构建',
-    ].join('\n');
-  }
-
-  if (bundler === 'webpack') {
-    return [
-      '- `pnpm dev`：启动开发服务器',
-      '- `pnpm build`：构建生产产物',
-    ].join('\n');
-  }
-
-  // rspack
-  return [
-    '- `pnpm dev`：启动开发服务器',
-    '- `pnpm build`：构建生产产物',
-  ].join('\n');
+function runCommand(answers: InitAnswers, script: string): string {
+  return `${answers.packageManager ?? 'pnpm'} run ${script}`;
 }
 
-function structureBlock(framework: InitAnswers['framework']): string {
-  const entryFile = framework === 'react'
-    ? 'main.tsx'
-    : framework === 'next'
-      ? 'app/page.tsx'
-      : 'main.ts';
+function structureBlock(answers: InitAnswers): string {
+  if (answers.framework === 'next') {
+    return [
+      '```text',
+      '.',
+      '├─ app/                        # App Router routes and layouts',
+      '├─ components/                 # Shared components',
+      '├─ lib/                        # Shared non-UI utilities',
+      '├─ public/                     # Static assets',
+      '├─ tests/                      # Unit tests',
+      '├─ docs/                       # Project documentation',
+      '├─ AGENTS.md                   # AI engineering contract',
+      '└─ package.json',
+      '```',
+    ].join('\n');
+  }
 
-  const lines: string[] = [
+  return [
     '```text',
     '.',
-    '├─ public/                     # 静态资源（不经构建直接输出）',
-    '├─ src/',
-    '│  ├─ core/                    # 基础设施层（router/http/store/utils 等）',
-    '│  ├─ features/                # 按业务域拆分的 feature slice',
-    '│  ├─ components/              # 跨 feature 共享组件',
-    '│  ├─ layouts/                 # 布局壳层',
-    '│  ├─ theme/                   # 主题与设计令牌',
-    '│  ├─ assets/                  # 静态资源与素材',
-    '│  └─ ' + entryFile + '               # 入口文件',
-    '├─ .fe-kit/                    # fe-kit 生成的元数据与规则',
-    '├─ docs/                       # 文档与 bootstrap 约束产物',
-    '├─ plan/                       # 计划与执行记录',
+    '├─ src/                        # Application source',
+    '│  ├─ components/              # Shared components',
+    ...(answers.framework === 'vue'
+      ? ['│  ├─ composables/              # Reusable reactive logic']
+      : []),
+    '│  ├─ features/                # Feature-domain code',
+    ...(answers.router !== 'none'
+      ? ['│  ├─ router/                  # Router configuration']
+      : []),
+    ...(answers.stateManagement !== 'none'
+      ? ['│  └─ stores/                  # Global state']
+      : []),
+    '├─ public/                     # Static assets',
+    '├─ tests/                      # Unit tests',
+    '├─ docs/                       # Project documentation',
+    '├─ AGENTS.md                   # AI engineering contract',
     '├─ package.json',
-    '├─ tsconfig.json',
-    '└─ README.md',
+    '└─ tsconfig.json',
     '```',
-  ];
-  return lines.join('\n');
+  ].join('\n');
 }
 
 export async function generateReadme(answers: InitAnswers): Promise<void> {
   const outPath = path.join(answers.projectPath, 'README.md');
+  const pkg = await fs.readJson(path.join(answers.projectPath, 'package.json')) as {
+    scripts?: Record<string, string>;
+  };
+  const commandOrder = [
+    'dev',
+    'format',
+    'format:check',
+    'lint',
+    'typecheck',
+    'test',
+    'build',
+    'verify',
+  ];
+  const commands = commandOrder
+    .filter((script) => pkg.scripts?.[script])
+    .map((script) => `- \`${runCommand(answers, script)}\``);
+  const packageManager = answers.packageManager ?? 'pnpm';
 
   const content = [
     `# ${answers.projectName}`,
     '',
-    '一个由 **fe-kit** 初始化的前端工程骨架。',
+    '由 **fe-kit** 初始化的 TypeScript 前端项目。',
     '',
     '## 环境要求',
     '',
-    '- Node.js >= 18',
-    '- pnpm（推荐）',
+    `- Node.js ${answers.nodeTarget ?? '>=20.19.0'}`,
+    `- ${packageManager}`,
     '',
     '## 快速开始',
     '',
     '安装依赖：',
     '',
     '```bash',
-    'pnpm install',
+    `${packageManager} install`,
     '```',
     '',
     '常用脚本：',
     '',
-    scriptBlock(answers.bundler),
+    ...commands,
     '',
     '## 目录结构',
     '',
-    structureBlock(answers.framework),
+    structureBlock(answers),
     '',
-    '## 约定说明（重要）',
+    '## 工程约定',
     '',
-    '- **目录骨架已对齐 bootstrap 约束**：默认生成 `src/core`、`src/features`、`docs`、`plan` 等稳定目录。',
-    '- **docs/bootstrap/**：包含初始化 checklist、bootstrap prompt 和脚手架说明，便于后续继续扩展。',
-    '- **部分空目录会带 `.gitkeep`**：这是为了让 Git 保留初始化骨架；如果目录后续已有真实文件，或你不需要保留空目录，可以直接删除这些 `.gitkeep`。',
+    '- 根目录 `AGENTS.md` 是跨 AI 工具共享的工程契约。',
+    '- `.github/instructions/` 和编辑器 Rules 只补充文件范围内的框架约定。',
+    '- `docs/bootstrap/` 记录本次初始化的实际项目事实。',
     '',
   ].join('\n');
 
   await fs.writeFile(outPath, content, 'utf-8');
   logger.success('README.md generated');
 }
-

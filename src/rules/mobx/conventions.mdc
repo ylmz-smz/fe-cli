@@ -1,0 +1,11 @@
+---
+description: MobX store conventions
+globs: **/stores/**/*.{ts,tsx}
+alwaysApply: false
+---
+# MobX
+
+- Keep observable domain stores under `src/stores/`.
+- Make mutations explicit actions.
+- Wrap only components that read observable state with `observer`.
+- Keep component-local UI state local.

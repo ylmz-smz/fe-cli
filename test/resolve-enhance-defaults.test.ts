@@ -34,6 +34,10 @@ test('resolveEnhanceDefaults reads saved selections and filters invalid IDs', as
       rulesVersion: '0.1.0',
       cliVersion: '0.0.1',
     });
+    const legacyProjectMeta = await fs.readFile(
+      path.join(metaDir, 'project.json'),
+      'utf8',
+    );
 
     await fs.writeJson(path.join(metaDir, 'skills.json'), {
       enabled: [{ id: 'invalid-skill' }],
@@ -59,6 +63,10 @@ test('resolveEnhanceDefaults reads saved selections and filters invalid IDs', as
 
     assert.deepEqual(defaults.mcpServers, [mcpId]);
     assert.equal(defaults.hasSavedMcpServers, true);
+    assert.equal(
+      await fs.readFile(path.join(metaDir, 'project.json'), 'utf8'),
+      legacyProjectMeta,
+    );
   } finally {
     await fs.remove(projectRoot);
   }

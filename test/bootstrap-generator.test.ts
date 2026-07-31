@@ -23,9 +23,11 @@ test('generateBootstrapArtifacts writes bootstrap structure and resolved docs', 
       featureDomains: ['auth', 'dashboard'],
     });
 
-    assert.equal(await fs.pathExists(path.join(projectPath, 'src', 'core')), true);
+    assert.equal(await fs.pathExists(path.join(projectPath, 'AGENTS.md')), true);
     assert.equal(await fs.pathExists(path.join(projectPath, 'src', 'features', 'auth')), true);
     assert.equal(await fs.pathExists(path.join(projectPath, 'src', 'features', 'dashboard')), true);
+    assert.equal(await fs.pathExists(path.join(projectPath, 'src', 'router')), true);
+    assert.equal(await fs.pathExists(path.join(projectPath, 'src', 'stores')), true);
     assert.equal(await fs.pathExists(path.join(projectPath, 'docs')), true);
     assert.equal(await fs.pathExists(path.join(projectPath, 'plan')), true);
 
@@ -36,15 +38,19 @@ test('generateBootstrapArtifacts writes bootstrap structure and resolved docs', 
     assert.match(prompt, /Project Bootstrap/);
 
     const scaffoldTree = await fs.readFile(path.join(projectPath, 'docs', 'bootstrap', 'scaffold-tree.md'), 'utf8');
-    assert.match(scaffoldTree, /Scaffold Tree Template/);
-    assert.match(scaffoldTree, /可选扩展/);
+    assert.match(scaffoldTree, /Project Structure/);
     assert.match(scaffoldTree, /auth/);
     assert.match(scaffoldTree, /dashboard/);
 
     const instructions = await fs.readFile(path.join(projectPath, '.github', 'copilot-instructions.md'), 'utf8');
     assert.match(instructions, /demo-app/);
-    assert.match(instructions, /Vite/);
+    assert.match(instructions, /AGENTS\.md/);
     assert.doesNotMatch(instructions, /<app-name>/);
+
+    const agents = await fs.readFile(path.join(projectPath, 'AGENTS.md'), 'utf8');
+    assert.match(agents, /React \+ TypeScript/);
+    assert.match(agents, /Build: vite/);
+    assert.match(agents, /pnpm run verify/);
   } finally {
     await fs.remove(projectPath);
   }
