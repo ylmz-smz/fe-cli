@@ -1,6 +1,7 @@
 const { defineConfig } = require('@rspack/cli');
 
 module.exports = defineConfig({
+  experiments: { css: true },
   entry: { main: './src/main.tsx' },
   resolve: {
     extensions: ['.ts', '.tsx', '.js', '.jsx'],

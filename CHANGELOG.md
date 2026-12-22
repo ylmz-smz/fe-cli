@@ -2,6 +2,10 @@
 
 ## 1.6.0
 
+### 修复
+
+- 修复 React 与 Vue 的 Webpack、Rspack 构建配置在 ESLint 中的 CommonJS 识别问题，启用 Rspack 的 CSS 支持，并修复 Next.js 首页测试对标题标签结构的依赖。
+
 ### Minor Changes
 
 - c9980f4: 新增 fe-kit ai run 单轮 ACP 编码任务，支持项目上下文和 Skill 注入、流式回复、逐次授权、超时取消、Git 变更统计与可选脚本验证。

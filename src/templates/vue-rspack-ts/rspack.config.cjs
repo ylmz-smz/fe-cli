@@ -2,6 +2,7 @@ const { defineConfig } = require('@rspack/cli');
 const { VueLoaderPlugin } = require('vue-loader');
 
 module.exports = defineConfig({
+  experiments: { css: true },
   entry: { main: './src/main.ts' },
   resolve: {
     extensions: ['.ts', '.js', '.vue'],

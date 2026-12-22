@@ -103,12 +103,18 @@ function eslintConfigStart(stack: StackDetection): string[] {
         "  { ignores: ['.{github,cursor,qoder,claude,codebuddy}/skills/**'] },",
         '  js.configs.recommended,',
         '  ...tseslint.configs.recommended,',
+        '  {',
+        "    files: ['*.config.cjs'],",
+        "    languageOptions: { sourceType: 'commonjs', globals: globals.node },",
+        "    rules: { '@typescript-eslint/no-require-imports': 'off' },",
+        '  },',
       ]
     : [
         'export default [',
         "  { ignores: ['node_modules/**', 'dist/**', '.next/**', 'coverage/**'] },",
         "  { ignores: ['.{github,cursor,qoder,claude,codebuddy}/skills/**'] },",
         '  js.configs.recommended,',
+        "  { files: ['*.config.cjs'], languageOptions: { sourceType: 'commonjs', globals: globals.node } },",
       ];
 }
 
@@ -117,6 +123,7 @@ function buildVueEslintConfig(stack: StackDetection): string {
     "import js from '@eslint/js';",
     ...(stack.hasTypeScript ? ["import tseslint from 'typescript-eslint';"] : []),
     "import pluginVue from 'eslint-plugin-vue';",
+    "import globals from 'globals';",
     '',
     ...eslintConfigStart(stack),
     "  ...pluginVue.configs['flat/recommended'],",
