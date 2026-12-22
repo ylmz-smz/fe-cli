@@ -24,7 +24,7 @@ import {
   PRESETS,
   UNIT_TESTING,
 } from '../core/project-profile.js';
-import { getRecommendedSkillCatalog } from '../skills/catalog.js';
+import { getRecommendedSkillCatalog, optionalWorkflows } from '../skills/catalog.js';
 import { getMcpCatalog } from '../mcp/catalog.js';
 import { normalizeFeatureDomains } from '../generators/bootstrap-generator.js';
 import type { InitPromptOptions } from '../core/cli-options.js';
@@ -105,10 +105,13 @@ function resolveInitAnswers(
     (response.lintTools as InitAnswers['lintTools'] | undefined) ??
     defaultLintTools(preset);
   const devTools = options.devTools ?? (response.devTools as InitAnswers['devTools'] | undefined) ?? [DEFAULT_DEV_TOOL];
-  const skills =
+  const skills = !devTools.length ? [] :
     options.skills ??
     (response.skills as string[] | undefined) ??
-    getRecommendedSkillCatalog({ framework, router, stateManagement }).map((skill) => skill.id);
+    getRecommendedSkillCatalog({
+      framework, router, stateManagement, appType,
+      testing: testing.e2e === 'playwright' ? ['@playwright/test'] : [],
+    }).map((skill) => skill.id);
   const mcpServers = options.mcpServers ?? (response.mcpServers as string[] | undefined) ?? [];
   const featureDomains =
     options.featureDomains ??
@@ -118,8 +121,8 @@ function resolveInitAnswers(
     throw new Error('Project name is required.');
   }
 
-  if (devTools.length === 0) {
-    throw new Error('At least one dev tool is required.');
+  if (!devTools.length && (options.skills?.length || options.mcpServers?.length)) {
+    throw new Error('Select an editor for explicit skills or MCP servers.');
   }
 
   return {
@@ -181,7 +184,7 @@ function logInitPlan(answers: InitAnswers, dryRun: boolean): void {
     ['Stack', `${answers.framework} + ${answers.bundler}; ${answers.router}; ${answers.stateManagement}`],
     ['Testing', `${answers.testing?.unit ?? 'none'} / ${answers.testing?.e2e ?? 'none'}`],
     ['Dependencies', majorDependencies(answers)],
-    ['AI targets', answers.devTools.map((tool) => DEV_TOOL_LABELS[tool]).join(', ')],
+    ['AI targets', answers.devTools.map((tool) => DEV_TOOL_LABELS[tool]).join(', ') || 'Disabled'],
     ['AI assets', `${answers.skills.length} skills, ${answers.mcpServers.length} MCP servers`],
     ['Delivery', `${answers.packageManager}; install ${install ? 'yes' : 'no'}; git ${git}`],
   ]);
@@ -332,14 +335,13 @@ export async function runInitPrompts(options: InitPromptOptions = {}): Promise<I
     {
       type: options.devTools !== undefined ? null : 'multiselect',
       name: 'devTools',
-      message: 'Dev tools to configure:',
+      message: 'AI editors to configure (deselect all to disable AI):',
       choices: DEV_TOOLS.map((tool) => ({
         title: DEV_TOOL_LABELS[tool],
         value: tool,
         selected: tool === DEFAULT_DEV_TOOL,
       })),
-      min: 1,
-      hint: 'Qoder is recommended; select at least one',
+      hint: 'Deselect all to skip AI configuration',
       instructions: 'Arrow keys to move, Space to toggle, Enter to continue.',
     },
     { onCancel },
@@ -354,7 +356,10 @@ export async function runInitPrompts(options: InitPromptOptions = {}): Promise<I
     options.stateManagement ??
     (capabilityResponse.stateManagement as StateManagement | undefined) ??
     pickFirst(STATE_MANAGERS[framework]) as StateManagement;
+  const aiEnabled = (options.devTools ?? toolResponse.devTools)?.length > 0;
   const recommendedSkills = getRecommendedSkillCatalog({
+    appType: options.appType ?? intentResponse.appType,
+    testing: (options.e2eTesting ?? capabilityResponse.e2eTesting ?? presetTesting.e2e) === 'playwright' ? ['@playwright/test'] : [],
     framework,
     router,
     stateManagement,
@@ -375,19 +380,19 @@ export async function runInitPrompts(options: InitPromptOptions = {}): Promise<I
         instructions: 'Arrow keys to move, Space to toggle, Enter to continue.',
       },
       {
-        type: options.skills !== undefined ? null : 'autocompleteMultiselect',
+        type: !aiEnabled || options.skills !== undefined ? null : 'autocompleteMultiselect',
         name: 'skills',
         message: `Recommended Skills for ${framework}:`,
-        choices: recommendedSkills.map((skill) => ({
+        choices: [...recommendedSkills, ...optionalWorkflows(recommendedSkills)].map((skill) => ({
           title: skill.label,
           value: skill.id,
-          selected: true,
+          selected: recommendedSkills.includes(skill),
         })),
         hint: 'Matched to the selected framework and capabilities',
         instructions: 'Type to filter, Space to toggle, Enter to continue.',
       },
       {
-        type: options.mcpServers !== undefined ? null : 'multiselect',
+        type: !aiEnabled || options.mcpServers !== undefined ? null : 'multiselect',
         name: 'mcpServers',
         message: 'MCP servers to enable:',
         choices: getMcpCatalog().map((server) => ({

@@ -5,8 +5,8 @@ alwaysApply: false
 ---
 # Next.js App Router
 
-- Routes and layouts live under the root `app/` directory.
+- Routes and layouts live under the `{{appRoot}}/` directory.
 - Prefer Server Components.
 - Add `use client` only when browser APIs, state, or event handlers require it.
-- Use `loading.tsx`, `error.tsx`, and `not-found.tsx` for route states when needed.
+- Use `loading.{{jsxExtension}}`, `error.{{jsxExtension}}`, and `not-found.{{jsxExtension}}` for route states when needed.
 - Keep route definitions in the App Router instead of adding a parallel route registry.

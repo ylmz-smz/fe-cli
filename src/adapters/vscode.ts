@@ -5,14 +5,13 @@ import { readJsonSafe, writeJsonSafe } from '../utils/fs.js';
 import { writeCopilotInstructions } from '../core/rule-writers.js';
 import { logger } from '../utils/logger.js';
 import { TOOL_CONFIG_PATHS } from '../core/paths.js';
-import { mergeMcpServers } from './shared.js';
+import { installProjectSkills, mergeMcpServers } from './shared.js';
 
 export const vscodeAdapter: ToolAdapter = {
   id: 'vscode',
 
-  async applySkills(_ctx, skills) {
-    if (skills.length === 0) return;
-    logger.info('VS Code: skills are applied through Copilot instructions; no separate skills directory is needed.');
+  async applySkills(ctx, skills) {
+    await installProjectSkills(ctx.projectRoot, 'vscode', skills);
   },
 
   async applyMcp(ctx, mcp) {
@@ -29,6 +28,10 @@ export const vscodeAdapter: ToolAdapter = {
   },
 
   async applyRules(ctx) {
+    if (ctx.aiOnly) {
+      await writeCopilotInstructions(ctx.projectRoot, ctx.framework, ctx);
+      return;
+    }
     const dir = path.join(ctx.projectRoot, TOOL_CONFIG_PATHS.vscode);
     await fs.ensureDir(dir);
 
@@ -44,9 +47,9 @@ export const vscodeAdapter: ToolAdapter = {
     if (ctx.framework === 'vue') recommended.push('Vue.volar');
     for (const ext of recommended) recs.add(ext);
 
-    await writeJsonSafe(extensionsPath, { recommendations: [...recs] });
+    await writeJsonSafe(extensionsPath, { ...existing, recommendations: [...recs] });
 
     await writeCopilotInstructions(ctx.projectRoot, ctx.framework, ctx);
-    logger.success('VS Code: extensions.json + .github/copilot-instructions.md updated');
+    logger.success('VS Code: extensions.json and .github/instructions/ configured');
   },
 };

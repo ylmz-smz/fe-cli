@@ -15,11 +15,10 @@ export interface ProjectDetection {
 
 export async function detectProject(
   root: string,
+  manifest?: Record<string, unknown>,
 ): Promise<ProjectDetection | null> {
   const pkgPath = path.join(root, 'package.json');
-  if (!(await fs.pathExists(pkgPath))) return null;
-
-  const pkg = await readJsonSafe<Record<string, unknown>>(pkgPath);
+  const pkg = manifest ?? (await readJsonSafe<Record<string, unknown>>(pkgPath));
   if (!pkg) return null;
 
   const allDeps = {

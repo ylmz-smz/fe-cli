@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { constants } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import fs from 'fs-extra';
@@ -19,7 +20,9 @@ function commandExists(command: string): boolean {
 }
 
 async function checkWritable(projectRoot: string): Promise<void> {
-  await fs.access(projectRoot, constants.W_OK);
+  let dir = path.resolve(projectRoot);
+  while (!(await fs.pathExists(dir)) && dir !== path.dirname(dir)) dir = path.dirname(dir);
+  await fs.access(dir, constants.W_OK);
 }
 
 export async function validateMcpPreflight(

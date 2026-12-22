@@ -6,6 +6,7 @@ import { logger } from '../utils/logger.js';
 export type PackageManager = 'pnpm' | 'npm' | 'yarn' | 'bun';
 
 export interface PostInitOptions {
+  aiEnabled?: boolean;
   install?: boolean;
   packageManager?: PackageManager;
   gitInit?: boolean;
@@ -103,7 +104,7 @@ export async function runPostInitTasks(
       throw new Error(
         [
           'Dependency installation failed.',
-          'Completed: project files and AI configuration generated.',
+          options.aiEnabled === false ? 'Completed: project files generated.' : 'Completed: project files and AI configuration generated.',
           `Failed: ${pm} install.`,
           `Recover: cd ${projectDir} && ${pm} install`,
           `Then: ${devCommand}`,

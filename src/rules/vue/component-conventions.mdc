@@ -14,8 +14,8 @@ alwaysApply: false
 - One component per file.
 
 ## Props & Events
-- Always type props with TypeScript interfaces via `defineProps<T>()`.
-- Use `defineEmits<T>()` for typed event declarations.
+- Follow the local language and validation style when declaring props and events.
+- In TypeScript setup scripts, reuse existing types with `defineProps<T>()` and `defineEmits<T>()`.
 - Provide default values for optional props.
 
 ## Slots

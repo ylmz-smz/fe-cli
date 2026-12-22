@@ -25,7 +25,23 @@ export async function generateQualityTooling(
   tools: QualityTool[],
   packageManager = 'pnpm',
 ): Promise<void> {
+  const files = await fs.readdir(root);
+  const existing: Record<QualityTool, RegExp> = {
+    eslint: /^(eslint\.config\.|\.eslintrc)/,
+    prettier: /^(prettier\.config\.|\.prettierrc|\.prettierignore$)/,
+    editorconfig: /^\.editorconfig$/,
+    stylelint: /^(stylelint\.config\.|\.stylelintrc)/,
+    commitlint: /^(commitlint\.config\.|\.commitlintrc)/,
+  };
+  const pkg = await readPkg(root);
   for (const tool of tools) {
+    const hasConfig = files.some(file => existing[tool].test(file)) ||
+      Object.hasOwn(pkg, tool === 'eslint' ? 'eslintConfig' : tool) ||
+      (tool === 'commitlint' && await fs.pathExists(path.join(root, '.husky', 'commit-msg')));
+    if (hasConfig) {
+      logger.info('Preserved existing ' + tool + ' configuration');
+      continue;
+    }
     await GENERATORS[tool](root, stack, packageManager);
   }
 }
@@ -84,12 +100,14 @@ function eslintConfigStart(stack: StackDetection): string[] {
     ? [
         'export default tseslint.config(',
         "  { ignores: ['node_modules/**', 'dist/**', '.next/**', 'coverage/**'] },",
+        "  { ignores: ['.{github,cursor,qoder,claude,codebuddy}/skills/**'] },",
         '  js.configs.recommended,',
         '  ...tseslint.configs.recommended,',
       ]
     : [
         'export default [',
         "  { ignores: ['node_modules/**', 'dist/**', '.next/**', 'coverage/**'] },",
+        "  { ignores: ['.{github,cursor,qoder,claude,codebuddy}/skills/**'] },",
         '  js.configs.recommended,',
       ];
 }
@@ -263,6 +281,10 @@ async function generatePrettier(root: string): Promise<void> {
       '.claude',
       '.mcp.json',
       '.github/instructions',
+      '.github/skills',
+      '.codebuddy',
+      '.trae',
+      '.idea/fe-kit',
       'docs/bootstrap',
       'pnpm-lock.yaml',
       'tsconfig.json',
@@ -349,5 +371,9 @@ async function readPkg(root: string): Promise<Record<string, unknown>> {
 }
 
 async function writePkg(root: string, data: Record<string, unknown>): Promise<void> {
+  const current = await readPkg(root);
+  const devDependencies = data.devDependencies as Record<string, string>;
+  for (const name of Object.keys(current.dependencies ?? {})) delete devDependencies[name];
+  Object.assign(devDependencies, current.devDependencies);
   await fs.writeJson(path.join(root, 'package.json'), data, { spaces: 2 });
 }

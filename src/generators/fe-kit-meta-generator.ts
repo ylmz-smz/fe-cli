@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { skillTarget } from '../adapters/shared.js';
 import fs from 'fs-extra';
 import type { EnhanceAnswers } from '../types/selections.js';
 import type { ProjectProfile } from '../types/project-profile.js';
@@ -63,11 +64,16 @@ export async function writeFeKitMeta(
     cliVersion: CLI_VERSION,
   };
 
+  if (!answers.devTools.length) {
+    await writeJsonSafe(path.join(dir, 'project.json'), { ...project, aiEnabled: false });
+    return;
+  }
+
   const skills: SkillsMeta = {
     enabled: answers.skills.map((id) => ({
       id,
       source: 'builtin' as const,
-      targets: answers.devTools,
+      targets: answers.devTools.filter(tool => skillTarget(projectRoot, tool, id)),
       version: CLI_VERSION,
     })),
   };
@@ -115,22 +121,24 @@ export async function updateFeKitMeta(
     framework: fw,
     router: isClassicDetection ? ((detection as ProjectDetection).router ?? '') : '',
     stateManagement: isClassicDetection ? ((detection as ProjectDetection).stateManagement ?? '') : '',
-    bundler: detection.bundler ?? 'vite',
+    bundler: detection.bundler,
     featureDomains: [],
-    typescript: true,
+    typescript: detection.hasTypeScript,
     lintTools: [],
     templateVersion: '0.1.0',
     rulesVersion: '0.1.0',
     cliVersion: CLI_VERSION,
   };
-  await writeJsonSafe(projectPath, { ...existingProject, cliVersion: CLI_VERSION });
+  if (!(await fs.pathExists(projectPath)) || existingProject.aiEnabled === false) {
+    await writeJsonSafe(projectPath, { ...existingProject, aiEnabled: true, cliVersion: CLI_VERSION });
+  }
 
   const skillsPath = path.join(dir, 'skills.json');
   const existingSkills = (await readJsonSafe<SkillsMeta>(skillsPath)) ?? { enabled: [] };
   const newSkillEntries: SkillEntry[] = answers.skills.map((id) => ({
     id,
     source: 'builtin' as const,
-    targets: answers.devTools,
+    targets: answers.devTools.filter(tool => skillTarget(projectRoot, tool, id)),
     version: CLI_VERSION,
   }));
   await writeJsonSafe(

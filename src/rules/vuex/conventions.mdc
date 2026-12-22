@@ -6,6 +6,6 @@ alwaysApply: false
 # Vuex
 
 - Keep store modules under `src/stores/`.
-- Use typed state, getters, mutations, and actions.
+- For TypeScript stores, type state, getters, mutations, and actions.
 - Keep asynchronous work in actions.
 - Keep component-local UI state out of the global store.

@@ -8,7 +8,7 @@ import {
   DEV_TOOL_LABELS,
   DEV_TOOLS,
 } from '../constants/tools.js';
-import { getRecommendedSkillCatalog, getSkillCatalog } from '../skills/catalog.js';
+import { getRecommendedSkillCatalog, getSkillCatalog, optionalWorkflows } from '../skills/catalog.js';
 import { getMcpCatalog } from '../mcp/catalog.js';
 import type { EnhancePromptDefaults } from '../core/resolve-enhance-defaults.js';
 import type { EnhancePromptOptions } from '../core/cli-options.js';
@@ -83,7 +83,7 @@ export async function runEnhancePrompts(
 
   const resolvedDevTools =
     options.devTools ??
-    (hasSavedDefaults ? defaultDevTools : [DEFAULT_DEV_TOOL]);
+    (hasSavedDefaults && (!options.aiOnly || defaultDevTools.length) ? defaultDevTools : [DEFAULT_DEV_TOOL]);
 
   const resolvedQualityTools =
     options.qualityTools ??
@@ -93,12 +93,13 @@ export async function runEnhancePrompts(
 
   const recommendedSkills = getRecommendedSkillCatalog(stack);
   const recommendedSkillIds = new Set(recommendedSkills.map((skill) => skill.id));
-  const visibleSkills = [
+  const selectedAndRecommended = [
     ...recommendedSkills,
     ...getSkillCatalog().filter(
       (skill) => defaultSkills.has(skill.id) && !recommendedSkillIds.has(skill.id),
     ),
   ];
+  const visibleSkills = [...selectedAndRecommended, ...optionalWorkflows(selectedAndRecommended)];
   const resolvedSkills =
     options.skills ??
     visibleSkills
@@ -112,32 +113,32 @@ export async function runEnhancePrompts(
       .map((server) => server.id);
 
   if (options.yes) {
-    if (resolvedDevTools.length === 0) {
-      throw new Error('At least one dev tool is required.');
+    if (!resolvedDevTools.length && (options.aiOnly || options.skills?.length || options.mcpServers?.length)) {
+      throw new Error('Select an editor for AI configuration.');
     }
 
     return {
       devTools: resolvedDevTools,
       qualityTools: resolvedQualityTools,
-      skills: resolvedSkills,
-      mcpServers: resolvedMcpServers,
+      skills: resolvedDevTools.length ? resolvedSkills : [],
+      mcpServers: resolvedDevTools.length ? resolvedMcpServers : [],
     };
   }
 
-  logger.section('Engineering');
+  logger.section(options.aiOnly ? 'Editor selection' : 'Engineering');
   const engineeringResponse = await prompts(
     [
       {
         type: options.devTools !== undefined ? null : 'multiselect',
         name: 'devTools',
-        message: `Dev tools to configure for this ${stackLabel} project:`,
+        message: options.aiOnly ? `AI editors for ${stackLabel}:` : `AI editors for ${stackLabel} (deselect all to skip):`,
         choices: DEV_TOOLS.map((t) => ({
           title: DEV_TOOL_LABELS[t],
           value: t,
           selected: resolvedDevTools.includes(t),
         })),
-        min: 1,
-        hint: 'Select at least one',
+        min: options.aiOnly ? 1 : 0,
+        hint: options.aiOnly ? 'Select at least one' : 'Deselect all to skip AI configuration',
         instructions: 'Arrow keys to move, Space to toggle, Enter to continue.',
       },
       {
@@ -156,11 +157,15 @@ export async function runEnhancePrompts(
     { onCancel: () => process.exit(0) },
   );
 
-  logger.section('AI tooling');
+  const devTools = (options.devTools ?? engineeringResponse.devTools ?? []) as EnhanceAnswers['devTools'];
+  if (!devTools.length && (options.aiOnly || options.skills?.length || options.mcpServers?.length)) {
+    throw new Error('Select an editor for AI configuration.');
+  }
+  if (devTools.length) logger.section('AI tooling');
   const aiResponse = await prompts(
     [
       {
-        type: options.skills !== undefined || visibleSkills.length === 0
+        type: !devTools.length || options.skills !== undefined || visibleSkills.length === 0
           ? null
           : 'autocompleteMultiselect',
         name: 'skills',
@@ -174,7 +179,7 @@ export async function runEnhancePrompts(
         instructions: 'Type to filter, Space to toggle, Enter to continue.',
       },
       {
-        type: options.mcpServers !== undefined ? null : 'multiselect',
+        type: !devTools.length || options.mcpServers !== undefined ? null : 'multiselect',
         name: 'mcpServers',
         message: 'MCP servers to add:',
         choices: getMcpCatalog().map((m) => ({
@@ -189,10 +194,6 @@ export async function runEnhancePrompts(
     { onCancel: () => process.exit(0) },
   );
 
-  const devTools = (options.devTools ?? engineeringResponse.devTools ?? []) as EnhanceAnswers['devTools'];
-  if (devTools.length === 0) {
-    throw new Error('At least one dev tool is required.');
-  }
 
   const result: EnhanceAnswers = {
     devTools,
@@ -206,6 +207,7 @@ export async function runEnhancePrompts(
     ['Quality', result.qualityTools.join(', ') || 'No changes'],
     ['Assets', `${result.skills.length} skills, ${result.mcpServers.length} MCP servers`],
   ]);
+  if (options.dryRun) return result;
   const confirmation = await prompts(
     {
       type: 'confirm',

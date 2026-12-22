@@ -1,0 +1,72 @@
+#!/usr/bin/env node
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const readline = require('node:readline');
+const path = require('node:path');
+
+const marker = (file, text) => fs.writeFileSync(path.join(__dirname, '..', 'home', file), text);
+const send = (data) => console.log(JSON.stringify({ jsonrpc: '2.0', ...data }));
+const sessionId = 'test-session';
+let promptId;
+
+function chunk(text, sessionUpdate = 'agent_message_chunk', session = sessionId) {
+  send({ method: 'session/update', params: { sessionId: session, update: {
+    sessionUpdate, content: { type: 'text', text }
+  } } });
+}
+
+assert.equal(process.argv[2], '--acp');
+marker('started', process.cwd());
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, method, params, result } = JSON.parse(line);
+  if (method === 'initialize') {
+    assert.equal(params.protocolVersion, 1);
+    assert.equal(params.clientCapabilities.terminal, false);
+    assert.equal(params.clientCapabilities.fs.writeTextFile, false);
+    send({ id, result: { protocolVersion: 1, agentCapabilities: {} } });
+  } else if (method === 'session/new') {
+    assert.equal(params.cwd, process.cwd());
+    assert.deepEqual(params.mcpServers, []);
+    if (fs.existsSync('auth')) send({ id, error: { code: -32000, message: 'Login needed' } });
+    else send({ id, result: { sessionId } });
+  } else if (method === 'session/prompt') {
+    assert.equal(params.sessionId, sessionId);
+    promptId = id;
+    const text = params.prompt[0].text;
+    marker('prompt', text);
+    if (text.endsWith('STALL')) return;
+    if (text.endsWith('PERMISSION')) {
+      send({ id: 'perm', method: 'session/request_permission', params: {
+        sessionId, toolCall: { toolCallId: 'tool', title: 'edit' },
+        options: ['allow_always','allow_once','reject_once'].map(kind => ({kind, name: kind, optionId: kind + '-id'}))
+      } });
+      return;
+    }
+    if (text.endsWith('EXIT')) process.exit(3);
+    if (text.endsWith('MANIFEST')) fs.writeFileSync('package.json','{}');
+    if (text.includes('Local verification failed after the previous attempt:')) {
+      fs.writeFileSync('src/App.jsx','fixed');
+    }
+    if (text.endsWith('REVIEW')) {
+      fs.unlinkSync('src/removed.ts');
+      fs.writeFileSync('.env','new-private-text');
+      fs.writeFileSync('src/draft.ts','updated draft');
+      fs.writeFileSync('ignored.js','ignored');
+    }
+    if (text.endsWith('EDIT') || text.endsWith('REVIEW')) {
+      fs.writeFileSync('src/App.jsx','changed');
+      fs.writeFileSync('new name.js','new');
+    }
+    chunk('ignore', 'agent_thought_chunk');
+    chunk('wrong session', 'agent_message_chunk', 'different');
+    chunk('hello ');
+    chunk('world');
+    send({ id, result: { stopReason: text.endsWith('LIMIT') ? 'max_tokens' : 'end_turn' } });
+  } else if (method === 'session/cancel') {
+    marker('cancel', params.sessionId);
+    send({ id: promptId, result: { stopReason: 'cancelled' } });
+  } else if (id === 'perm') {
+    marker('decision', JSON.stringify(result.outcome));
+    send({ id: promptId, result: { stopReason: 'end_turn' } });
+  }
+});

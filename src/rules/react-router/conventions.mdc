@@ -6,12 +6,12 @@ alwaysApply: false
 # React Router Conventions
 
 ## Route Organization
-- Define routes in `src/router/index.tsx` using `createBrowserRouter`.
+- Follow the existing registration style in {{routeLocation}}.
 - Use lazy loading with `React.lazy()` for route components.
 
 ## Layout Routes
 - Use layout routes for shared UI (nav, sidebar).
-- Place layouts in `src/layouts/`.
+- Reuse the existing layout hierarchy.
 
 ## Data Loading
 - Use route loaders for data fetching when available.

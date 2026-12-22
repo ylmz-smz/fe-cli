@@ -25,7 +25,25 @@ import {
   UNIT_TESTING,
 } from './project-profile.js';
 
-export interface InitCommandOptions {
+interface AiOptions {
+  acp?: boolean;
+  provider?: string;
+  ai?: boolean;
+  devTools?: string[];
+  skills?: string[];
+  mcpServers?: string[];
+}
+
+function validateAiOptions(options: AiOptions): void {
+  if (options.provider !== undefined && !options.provider.trim()) {
+    throw new Error('Provide a non-empty provider ID.');
+  }
+  if (options.ai === false && (options.acp || options.provider || options.devTools?.length || options.skills?.length || options.mcpServers?.length)) {
+    throw new Error('--no-ai cannot be combined with AI targets, providers, skills or MCP servers.');
+  }
+}
+
+export interface InitCommandOptions extends AiOptions {
   projectName?: string;
   projectPath?: string;
   framework?: string;
@@ -33,9 +51,6 @@ export interface InitCommandOptions {
   stateManagement?: string;
   bundler?: string;
   lintTools?: string[];
-  devTools?: string[];
-  skills?: string[];
-  mcpServers?: string[];
   featureDomains?: string[];
   preset?: string;
   appType?: string;
@@ -75,15 +90,16 @@ export interface InitPromptOptions {
   gitMessage?: string;
 }
 
-export interface EnhanceCommandOptions {
-  devTools?: string[];
+export interface EnhanceCommandOptions extends AiOptions {
+  aiOnly?: boolean;
+  dryRun?: boolean;
   qualityTools?: string[];
-  skills?: string[];
-  mcpServers?: string[];
   yes?: boolean;
 }
 
 export interface EnhancePromptOptions {
+  aiOnly?: boolean;
+  dryRun?: boolean;
   devTools?: DevToolId[];
   qualityTools?: QualityTool[];
   skills?: string[];
@@ -195,7 +211,8 @@ export function normalizeInitCommandOptions(options: InitCommandOptions): InitPr
   const router = assertEnumValue(options.router, ROUTER_SET, 'router') as Router | undefined;
 
   const lintTools = assertEnumList(options.lintTools, LINT_TOOL_SET, 'lintTools') as LintTool[] | undefined;
-  const devTools = assertEnumList(options.devTools, DEV_TOOL_SET, 'devTools') as DevToolId[] | undefined;
+  validateAiOptions(options);
+  const devTools = assertEnumList(options.ai === false ? [] : options.devTools, DEV_TOOL_SET, 'devTools') as DevToolId[] | undefined;
   const skillIds = validateIds(toUnique(options.skills), new Set(getSkillCatalog().map((s) => s.id)), 'skills');
   const mcpIds = validateIds(toUnique(options.mcpServers), new Set(getMcpCatalog().map((m) => m.id)), 'mcpServers');
   const packageManager = assertEnumValue(
@@ -255,13 +272,19 @@ export function normalizeInitCommandOptions(options: InitCommandOptions): InitPr
 }
 
 export function normalizeEnhanceCommandOptions(options: EnhanceCommandOptions): EnhancePromptOptions {
-  const devTools = assertEnumList(options.devTools, DEV_TOOL_SET, 'devTools') as DevToolId[] | undefined;
-  const qualityTools = assertEnumList(options.qualityTools, QUALITY_TOOL_SET, 'qualityTools') as QualityTool[] | undefined;
+  validateAiOptions(options);
+  const devTools = assertEnumList(options.ai === false ? [] : options.devTools, DEV_TOOL_SET, 'devTools') as DevToolId[] | undefined;
+  if (options.aiOnly && (options.ai === false || options.qualityTools?.length)) {
+    throw new Error('AI-only mode cannot configure engineering tools or disable AI.');
+  }
+  const qualityTools = assertEnumList(options.aiOnly ? [] : options.qualityTools, QUALITY_TOOL_SET, 'qualityTools') as QualityTool[] | undefined;
   const skillIds = validateIds(toUnique(options.skills), new Set(getSkillCatalog().map((s) => s.id)), 'skills');
   const mcpIds = validateIds(toUnique(options.mcpServers), new Set(getMcpCatalog().map((m) => m.id)), 'mcpServers');
 
   return {
     devTools,
+    aiOnly: options.aiOnly,
+    dryRun: options.dryRun,
     qualityTools,
     skills: skillIds,
     mcpServers: mcpIds,

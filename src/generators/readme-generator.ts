@@ -18,7 +18,7 @@ function structureBlock(answers: InitAnswers): string {
       '├─ public/                     # Static assets',
       '├─ tests/                      # Unit tests',
       '├─ docs/                       # Project documentation',
-      '├─ AGENTS.md                   # AI engineering contract',
+      ...(answers.devTools.length ? ['├─ AGENTS.md                   # AI engineering contract'] : []),
       '└─ package.json',
       '```',
     ].join('\n');
@@ -42,7 +42,7 @@ function structureBlock(answers: InitAnswers): string {
     '├─ public/                     # Static assets',
     '├─ tests/                      # Unit tests',
     '├─ docs/                       # Project documentation',
-    '├─ AGENTS.md                   # AI engineering contract',
+    ...(answers.devTools.length ? ['├─ AGENTS.md                   # AI engineering contract'] : []),
     '├─ package.json',
     '└─ tsconfig.json',
     '```',
@@ -97,8 +97,10 @@ export async function generateReadme(answers: InitAnswers): Promise<void> {
     '',
     '## 工程约定',
     '',
-    '- 根目录 `AGENTS.md` 是跨 AI 工具共享的工程契约。',
-    '- `.github/instructions/` 和编辑器 Rules 只补充文件范围内的框架约定。',
+    ...(answers.devTools.length ? [
+      '- 根目录 `AGENTS.md` 是跨 AI 工具共享的工程契约。',
+      '- `.github/instructions/` 和编辑器 Rules 只补充文件范围内的框架约定。',
+    ] : []),
     '- `docs/bootstrap/` 记录本次初始化的实际项目事实。',
     '',
   ].join('\n');

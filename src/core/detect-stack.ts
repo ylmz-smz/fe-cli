@@ -12,6 +12,8 @@ export type ProjectKind = (typeof PROJECT_KINDS)[number];
 export interface StackDetection {
   name: string;
   projectKind: ProjectKind;
+  appType?: string;
+  vue2?: boolean;
   framework: StackFramework;
   bundler: Bundler | undefined;
   router?: string;
@@ -20,11 +22,12 @@ export interface StackDetection {
   hasGit: boolean;
 }
 
-export async function detectStack(root: string): Promise<StackDetection | null> {
+export async function detectStack(
+  root: string,
+  manifest?: Record<string, unknown>,
+): Promise<StackDetection | null> {
   const pkgPath = path.join(root, 'package.json');
-  if (!(await fs.pathExists(pkgPath))) return null;
-
-  const pkg = await readJsonSafe<Record<string, unknown>>(pkgPath);
+  const pkg = manifest ?? (await readJsonSafe<Record<string, unknown>>(pkgPath));
   if (!pkg) return null;
 
   const allDeps: Record<string, string> = {

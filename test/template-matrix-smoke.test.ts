@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'fs-extra';
+import { analyzeProject } from '../src/core/analyze-project.js';
+import { contextState, renderContext } from '../src/core/project-context.js';
 import { initializeProject } from '../src/commands/init.js';
 
 interface SmokeCase {
@@ -98,6 +100,13 @@ for (const c of CASES) {
       }
       assert.equal(await fs.pathExists(path.join(projectPath, '.fe-kit', 'project.json')), true);
       assert.equal(await fs.pathExists(path.join(projectPath, 'docs', 'bootstrap', 'init-checklist.md')), true);
+
+      // The first install normally creates this file after the map has been generated.
+      await fs.ensureFile(path.join(projectPath, 'pnpm-lock.yaml'));
+      const analysis = await analyzeProject(projectPath);
+      assert.ok(analysis.entrypoints.includes(c.mainFile));
+      if (c.configFile) assert.ok(analysis.configs.includes(c.configFile));
+      assert.equal(await contextState(projectPath, renderContext(analysis)), 'current');
 
       const pkg = await fs.readJson(path.join(projectPath, 'package.json'));
       assert.ok(pkg.scripts.dev);

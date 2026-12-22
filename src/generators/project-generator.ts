@@ -47,7 +47,14 @@ export async function generateProject(answers: InitAnswers): Promise<void> {
 
   const srcTemplate = await resolveTemplateDir(framework, bundler);
   if (srcTemplate) {
+    const entry = framework === 'next' ? 'app/page.tsx' : framework === 'vue' ? 'src/App.vue' : 'src/App.tsx';
+    const target = path.join(projectPath, entry);
+    const plainEntry = !answers.devTools.length && !(await fs.pathExists(target));
     await fs.copy(srcTemplate, projectPath, { overwrite: false });
+    if (plainEntry) {
+      const page = await fs.readFile(target, 'utf8');
+      await fs.writeFile(target, page.replace('完整工程契约见 <code>AGENTS.md</code>', '工程说明见 <code>README.md</code>'));
+    }
     logger.success(`Template ${framework}-${bundler}-ts copied`);
   } else {
     logger.warn(`No full template for ${framework}-${bundler}-ts. Generating minimal project.`);

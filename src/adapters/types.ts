@@ -23,6 +23,11 @@ export interface McpSelection {
 }
 
 export interface AdapterContext {
+  aiOnly?: boolean;
+  directories?: string[];
+  routeFiles?: string[];
+  vue2?: boolean;
+  hasTypeScript?: boolean;
   projectRoot: string;
   framework: Framework | StackFramework;
   router?: Router;

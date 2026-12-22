@@ -33,7 +33,8 @@ export const ideaAdapter: ToolAdapter = {
     const rules = await loadRuleSources(ctx.framework, ctx);
     for (const rule of rules) {
       const filename = `${rule.category}-${rule.name}.md`;
-      await fs.writeFile(path.join(rulesDir, filename), rule.content + '\n', 'utf-8');
+      const file = path.join(rulesDir, filename);
+      if (!(await fs.pathExists(file))) await fs.writeFile(file, rule.content + '\n', { flag: 'wx' });
     }
 
     logger.success('IDEA: rules written to .idea/fe-kit/rules/');

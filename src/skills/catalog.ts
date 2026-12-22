@@ -2,10 +2,7 @@ import type { SkillSelection } from '../adapters/types.js';
 import fs from 'fs-extra';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  getRecommendedSkillIds,
-  type SkillRecommendationContext,
-} from './config.js';
+import { getRecommendedSkillIds, workflows, type SkillRecommendationContext } from './config.js';
 
 const { pathExistsSync, readdirSync, readFileSync } = fs;
 
@@ -15,6 +12,7 @@ export interface SkillDefinition {
   description: string;
   content: string;
   tags: string[];
+  version?: string;
   /** Absolute path to the original SKILL.md. */
   sourcePath: string;
 }
@@ -86,6 +84,7 @@ function loadSkillsFromDir(): SkillDefinition[] {
       description,
       content: body.trimEnd(),
       tags: [],
+      version: meta.version,
       sourcePath: p,
     });
   }
@@ -97,15 +96,20 @@ export function getSkillCatalog(): SkillDefinition[] {
   return loadSkillsFromDir();
 }
 
-export function getRecommendedSkillCatalog(
-  context: SkillRecommendationContext,
-): SkillDefinition[] {
+export function getRecommendedSkillCatalog(context: SkillRecommendationContext): SkillDefinition[] {
   const catalog = getSkillCatalog();
   const byId = new Map(catalog.map((skill) => [skill.id, skill]));
 
   return getRecommendedSkillIds(context)
     .map((id) => byId.get(id))
     .filter((skill): skill is SkillDefinition => skill !== undefined);
+}
+
+export function optionalWorkflows(selected: SkillDefinition[]) {
+  const included = new Set<string>(workflows);
+  return getSkillCatalog().filter(
+    (skill) => included.has(skill.id) && !selected.some((item) => item.id === skill.id),
+  );
 }
 
 export function getSkillById(id: string): SkillSelection | undefined {

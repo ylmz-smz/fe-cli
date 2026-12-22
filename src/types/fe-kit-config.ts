@@ -14,6 +14,7 @@ import type {
 /** .fe-kit/project.json */
 export interface ProjectMeta {
   schemaVersion?: 2;
+  aiEnabled?: boolean;
   name: string;
   framework: Framework;
   router: Router | string;

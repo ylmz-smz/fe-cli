@@ -1,3 +1,6 @@
+import { registerRun } from './commands/run.js';
+import { registerProviders } from './commands/providers.js';
+import { analyzeCommand, doctorCommand, contextCommand, skillsCommand } from './commands/ai.js';
 import { Command } from 'commander';
 import { CLI_NAME, CLI_VERSION } from './constants/index.js';
 import { initCommand } from './commands/init.js';
@@ -31,6 +34,9 @@ program
   )
   .option('--bundler <bundler>', 'Build tool (vite|webpack|rspack|next)')
   .option('--lint-tools <tools>', 'Comma-separated lint tools', parseCsvOption)
+  .option('--no-ai', 'Skip AI configuration and editor setup')
+  .option('--acp', 'Discover local ACP agents and select a device default')
+  .option('--provider <id>', 'Select a device ACP agent or registered gateway')
   .option('--dev-tools <tools>', 'Comma-separated dev tools', parseCsvOption)
   .option('--skills <ids>', 'Comma-separated skill IDs', parseCsvOption)
   .option('--mcp-servers <ids>', 'Comma-separated MCP server IDs', parseCsvOption)
@@ -58,7 +64,12 @@ program
 program
   .command('enhance')
   .description('Enhance an existing frontend project with dev tools, skills, MCP, and rules')
+  .option('--no-ai', 'Skip AI configuration and editor setup')
+  .option('--acp', 'Discover local ACP agents and select a device default')
+  .option('--provider <id>', 'Select a device ACP agent or registered gateway')
   .option('--dev-tools <tools>', 'Comma-separated dev tools', parseCsvOption)
+  .option('--ai-only', 'Only configure AI assets')
+  .option('--dry-run', 'Preview without writing files')
   .option('--quality-tools <tools>', 'Comma-separated quality tools', parseCsvOption)
   .option('--skills <ids>', 'Comma-separated skill IDs', parseCsvOption)
   .option('--mcp-servers <ids>', 'Comma-separated MCP server IDs', parseCsvOption)
@@ -72,7 +83,33 @@ program
     }
   });
 
-program.parse();
+const ai = program.command('ai').description('Configure frontend AI tools, ACP agents and gateways');
+ai.command('init').description('Add AI configuration without modifying dependencies or engineering tools')
+  .option('--dev-tools <tools>', 'Comma-separated editor targets', parseCsvOption)
+  .option('--skills <ids>', 'Comma-separated skill IDs', parseCsvOption)
+  .option('--mcp-servers <ids>', 'Comma-separated MCP server IDs', parseCsvOption)
+  .option('--acp', 'Discover local ACP agents and select a device default')
+  .option('--provider <id>', 'Select a device ACP agent or registered gateway')
+  .option('--yes', 'Skip project prompts')
+  .option('--dry-run', 'Preview without writes or ACP handshakes')
+  .action(options => enhanceCommand({ ...options, aiOnly: true }));
+ai.command('analyze').description('Show detected project conventions')
+  .option('--json', 'Print JSON').action(analyzeCommand);
+ai.command('doctor').description('Check managed AI assets and the default provider')
+  .option('--json', 'Print JSON').action(doctorCommand);
+ai.command('context').description('Print the current frontend project map')
+  .option('--write', 'Create or refresh .fe-kit/context.md unless manually edited')
+  .action(contextCommand);
+ai.command('skills').description('List built-in Skills and project recommendations')
+  .option('--task <description>', 'Suggest one workflow for a frontend task')
+  .option('--json', 'Print JSON').action(skillsCommand);
+registerRun(ai);
+registerProviders(ai);
+
+program.parseAsync().catch(error => {
+  reportError(error);
+  process.exitCode = 1;
+});
 
 function reportError(error: unknown): void {
   if (process.env.DEBUG) {

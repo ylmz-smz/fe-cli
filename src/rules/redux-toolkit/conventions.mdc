@@ -7,5 +7,5 @@ alwaysApply: false
 
 - Create reducers with `createSlice`.
 - Keep one slice per domain under `src/stores/`.
-- Export typed selectors and dispatch types from the store module.
+- Export selectors from the store module. Include dispatch types in TypeScript projects.
 - Keep component-local UI state out of the global store.

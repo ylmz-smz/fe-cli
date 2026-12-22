@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import fs from 'fs-extra';
 import type { Framework } from '../constants/frameworks.js';
 import type { StackFramework } from './detect-stack.js';
+import { sourceGroups } from './project-files.js';
 import { logger } from '../utils/logger.js';
 import type { Router, StateManagement } from '../types/project-profile.js';
 
@@ -34,9 +35,14 @@ export interface RuleFile {
   category: string;
   /** Raw markdown body (no frontmatter) */
   content: string;
+  scope?: string;
 }
 
 export interface RuleCapabilities {
+  directories?: string[];
+  routeFiles?: string[];
+  vue2?: boolean;
+  hasTypeScript?: boolean;
   router?: Router;
   stateManagement?: StateManagement;
 }
@@ -45,10 +51,16 @@ export function selectedRuleCategories(
   framework: Framework | StackFramework,
   capabilities?: RuleCapabilities,
 ): string[] {
-  const categories = ['common'];
+  const categories = capabilities?.hasTypeScript === false ? [] : ['common'];
+  if (capabilities?.vue2) return categories;
   if (framework === 'vue' || framework === 'nuxt') categories.push('vue');
   if (framework === 'react' || framework === 'next') categories.push('react');
-  if (framework === 'next') categories.push('next');
+  if (
+    framework === 'next' &&
+    (!capabilities?.directories ||
+      capabilities.directories.some((dir) => dir === 'app' || dir === 'src/app'))
+  )
+    categories.push('next');
 
   if (capabilities?.router && capabilities.router !== 'none') {
     categories.push(capabilities.router);
@@ -64,7 +76,10 @@ function stripFrontmatter(raw: string): string {
   if (!raw.startsWith('---')) return raw.trim();
   const end = raw.indexOf('\n---', 3);
   if (end === -1) return raw.trim();
-  return raw.slice(end + '\n---'.length).replace(/^\s*\n+/, '').trimEnd();
+  return raw
+    .slice(end + '\n---'.length)
+    .replace(/^\s*\n+/, '')
+    .trimEnd();
 }
 
 export async function loadRuleSources(
@@ -76,8 +91,10 @@ export async function loadRuleSources(
     logger.warn(`Rules source directory not found: ${srcBase}`);
     return [];
   }
-  const dirs = selectedRuleCategories(framework, capabilities)
-    .map((category) => ({ dir: path.join(srcBase, category), category }));
+  const dirs = selectedRuleCategories(framework, capabilities).map((category) => ({
+    dir: path.join(srcBase, category),
+    category,
+  }));
 
   const rules: RuleFile[] = [];
   for (const { dir, category } of dirs) {
@@ -88,10 +105,46 @@ export async function loadRuleSources(
       if (ext !== '.md' && ext !== '.mdc') continue;
       const name = path.basename(file, ext);
       const raw = await fs.readFile(path.join(dir, file), 'utf-8');
+      const candidates =
+        category === 'next'
+          ? ['app', 'src/app']
+          : category.endsWith('-router')
+            ? sourceGroups.routes
+            : category === capabilities?.stateManagement
+              ? sourceGroups.stores
+              : [];
+      const registration = category.endsWith('-router') ? capabilities?.routeFiles?.[0] : undefined;
+      const directory =
+        candidates.find((dir) => registration?.startsWith(dir + '/')) ??
+        candidates.find((dir) => capabilities?.directories?.includes(dir));
+      const scope =
+        registration && (!directory || !registration.startsWith(directory + '/'))
+          ? registration
+          : directory;
+      const routeLocation =
+        registration ??
+        (directory && directory + '/') ??
+        (!capabilities?.directories && 'src/router/');
+      const content = stripFrontmatter(raw)
+        .replaceAll(
+          '{{routeLocation}}',
+          routeLocation ? '`' + routeLocation + '`' : 'the active router module',
+        )
+        .replaceAll('{{appRoot}}', directory ?? 'app')
+        .replaceAll('{{jsxExtension}}', capabilities?.hasTypeScript === false ? 'jsx' : 'tsx')
+        .replaceAll(
+          '`src/stores/`',
+          directory
+            ? '`' + directory + '/`'
+            : capabilities?.directories
+              ? 'the existing state module'
+              : '`src/stores/`',
+        );
       rules.push({
         name,
+        scope,
         category,
-        content: stripFrontmatter(raw),
+        content,
       });
     }
   }
@@ -130,9 +183,9 @@ function toQoderContent(rule: RuleFile): string {
 function ruleGlobs(rule: RuleFile): string[] {
   const globs: Record<string, string[]> = {
     common: ['**/*.{ts,tsx,vue}'],
-    react: ['**/*.{ts,tsx}'],
+    react: ['**/*.{ts,tsx,js,jsx}'],
     'react-router': ['src/router/**/*.{ts,tsx}'],
-    vue: ['**/*.{ts,vue}'],
+    vue: ['**/*.{ts,js,vue}'],
     'vue-router': ['src/router/**/*.{ts,vue}'],
     pinia: ['src/stores/**/*.{ts,vue}'],
     vuex: ['src/stores/**/*.{ts,vue}'],
@@ -141,6 +194,8 @@ function ruleGlobs(rule: RuleFile): string[] {
     zustand: ['src/stores/**/*.{ts,tsx}'],
     mobx: ['src/stores/**/*.{ts,tsx}'],
   };
+  if (rule.scope && /\.[cm]?[jt]sx?$/.test(rule.scope)) return [rule.scope];
+  if (rule.scope) return [rule.scope + '/**/*.{ts,tsx,js,jsx,vue}'];
   return globs[rule.category] ?? ['**/*'];
 }
 
@@ -155,7 +210,9 @@ export async function writeCursorRules(
 
   for (const rule of rules) {
     const filename = `${rule.category}-${rule.name}.mdc`;
-    await fs.writeFile(path.join(dir, filename), toMdcContent(rule, ruleGlobs(rule)), 'utf-8');
+    const file = path.join(dir, filename);
+    if (!(await fs.pathExists(file)))
+      await fs.writeFile(file, toMdcContent(rule, ruleGlobs(rule)), { flag: 'wx' });
   }
 }
 
@@ -179,7 +236,7 @@ export async function writeQoderRules(
       }
       continue;
     }
-    await fs.writeFile(filePath, content, 'utf-8');
+    await fs.writeFile(filePath, content, { flag: 'wx' });
     written += 1;
   }
 
@@ -197,7 +254,9 @@ export async function writeCodeBuddyRules(
 
   for (const rule of rules) {
     const filename = `${rule.category}-${rule.name}.mdc`;
-    await fs.writeFile(path.join(dir, filename), toMdcContent(rule, ruleGlobs(rule)), 'utf-8');
+    const file = path.join(dir, filename);
+    if (!(await fs.pathExists(file)))
+      await fs.writeFile(file, toMdcContent(rule, ruleGlobs(rule)), { flag: 'wx' });
   }
 }
 
@@ -221,6 +280,6 @@ export async function writeCopilotInstructions(
       rule.content,
       '',
     ].join('\n');
-    await fs.writeFile(target, content, 'utf-8');
+    await fs.writeFile(target, content, { flag: 'wx' });
   }
 }

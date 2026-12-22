@@ -4,6 +4,61 @@
 
 完整使用说明见 [fe-kit CLI 操作手册](docs/fe-kit-cli-operation-manual.md)。
 
+## 可选的 AI 配置与本机 ACP
+
+```bash
+fe-kit init --no-ai                        # 只建工程，保留验证脚本和 CI
+fe-kit ai analyze --json                   # 查看已有项目的依赖、目录和验证脚本
+fe-kit ai context                          # 预览当前项目的入口、参考文件和验证命令
+fe-kit ai skills --task "修复重复提交"       # 查看可选 Skills 和任务建议
+fe-kit ai init --yes --dry-run             # 预览，不写文件
+fe-kit ai init --dev-tools qoder --yes     # 只配置 AI，保留工程工具
+fe-kit ai doctor                           # 检查已管理的配置
+fe-kit ai providers scan                   # 离线查看本地命令与注册的网关
+fe-kit ai providers scan --probe --json    # 启动候选并进行 ACP v1 握手
+fe-kit ai providers use                    # 交互选择本机默认供应方
+```
+
+已有脚本继续默认选择 Qoder。交互时可以取消所有编辑器。已有项目运行 `enhance --no-ai` 只跳过本次 AI 写入，不删除已有文件。使用 `ai init --acp` 可在配置项目时选择供应方，非交互模式使用 `--provider <id>`。编辑器与本机供应方独立选择。
+
+扫描不安装软件。仅在确认本机命令可信时使用 `--probe`、`test`、`use` 或选择供应方。握手不验证登录、额度或模型推理。详见[操作手册](docs/fe-kit-cli-operation-manual.md#本机-acp-与项目-ai-配置)。
+
+### 项目上下文和前端工作流
+
+在前端应用所在目录执行 `fe-kit ai context` 可预览当前项目。启用 AI 时会生成 `.fe-kit/context.md`，供编码助手查找项目入口、相似页面、请求封装、状态管理和可用检查。`fe-kit ai doctor` 会报告过期状态，`fe-kit ai context --write` 可单独刷新。团队手工修改过的内容会保留。
+
+运行 `fe-kit ai skills --task "按设计稿实现商品详情页"` 可查看推荐的 `design-to-code` 工作流。使用 `fe-kit ai init --skills design-to-code,verify-change --yes` 给项目添加所选工作流。任务匹配只在本机给建议，不会启动模型或执行任务。详见[工作流与项目上下文](docs/fe-kit-cli-operation-manual.md#工作流与项目上下文)。
+
+### 注册网关和自定义 ACP
+
+先在终端环境中设置 `TEAM_AI_KEY`。以下命令中的地址和模型名需要换成网关实际提供的值。
+
+```bash
+fe-kit ai providers add team --type gateway --base-url https://gateway.example.com/v1 --model coder --api-key-env TEAM_AI_KEY
+fe-kit ai providers models team
+fe-kit ai providers test team
+fe-kit ai run "设计订单列表的分页方案" --provider team
+fe-kit ai run "修复订单列表分页" --provider team --agent opencode --verify auto --repair 1 --review
+fe-kit ai providers add local-dev --type acp --command my-agent --arg=--acp
+```
+
+直连网关只返回文本建议。显式指定 `--agent opencode` 时，使用本机 OpenCode 的工具执行编码。网关需兼容 Chat Completions，编码还需支持流式工具调用。设备配置仅保存密钥环境变量名。详见[网关和自定义注册](docs/fe-kit-cli-operation-manual.md#网关和自定义注册)。
+
+### 运行一次 ACP 编码任务
+
+在可信的前端应用目录执行，首次可用 `--dry-run` 查看将要发送的完整提示。
+
+```bash
+fe-kit ai run "给订单列表增加日期筛选" --dry-run
+fe-kit ai run "给订单列表增加日期筛选" --provider opencode --verify typecheck
+fe-kit ai run "审查当前 diff 的兼容风险" --skill review-diff
+fe-kit ai run "修复重复提交并补测试" --provider opencode --verify auto --repair 1 --review
+```
+
+`--verify auto` 按项目已有脚本选择检查。`--repair 1` 在检查失败时最多额外启动一次会话，发送筛选过的诊断并重新验证。`--review` 在本地展示本次差异，并将可恢复文件的前后版本存入 `~/.fe-kit/runs/`。可用 `fe-kit ai rollback <id> --dry-run` 预览恢复范围，去掉 `--dry-run` 后确认执行。三项能力均需主动开启。详见[验证、修复与回滚](docs/fe-kit-cli-operation-manual.md#验证修复与回滚)。
+
+优先使用本次 `--provider`，其次使用设备默认值。没有默认值时可在交互终端临时选择。本地 Agent 继承当前环境和登录状态，可能修改文件、运行工具、向模型传输代码并产生费用。请先检查项目和供应方配置。`--yes` 仅确认启动，非交互模式会拒绝 ACP 授权请求。详见[执行与权限](docs/fe-kit-cli-operation-manual.md#运行-acp-编码任务)。
+
 ## 当前重要变更
 
 - **TSLint 已移除**：TSLint 早在 2019 年即被官方废弃，fe-kit 不再提供 TSLint 选项与生成器。请使用 ESLint + `typescript-eslint`（已为默认）。
@@ -17,10 +72,10 @@
 | 编辑器 | Rules | Skills | MCP |
 | ------ | ----- | ------ | --- |
 | **Qoder** | `.qoder/rules/*.md` | `.qoder/skills/<id>/SKILL.md` | `.mcp.json`（`mcpServers`） |
-| **Cursor** | `.cursor/rules/*.mdc` | —（通过 rules 生效） | `.cursor/mcp.json`（`mcpServers`） |
+| **Cursor** | `.cursor/rules/*.mdc` | `.cursor/skills/<id>/SKILL.md` | `.cursor/mcp.json`（`mcpServers`） |
 | **Claude Code** | `.claude/rules/*.md` | `.claude/skills/<id>/SKILL.md` | `.mcp.json`（`mcpServers`） |
-| **VS Code + Copilot** | `.github/copilot-instructions.md` | —（通过 instructions 生效） | `.vscode/mcp.json`（`servers`） |
-| **CodeBuddy CN** | `.codebuddy/rules/*.mdc` | —（通过 rules 生效） | `.mcp.json`（`mcpServers`） |
+| **VS Code + Copilot** | `.github/instructions/*.instructions.md` | `.github/skills/<id>/SKILL.md` | `.vscode/mcp.json`（`servers`） |
+| **CodeBuddy CN** | `.codebuddy/rules/*.mdc` | `.codebuddy/skills/<id>/SKILL.md` | `.mcp.json`（`mcpServers`） |
 | **Trae** | `.trae/rules/*.md` | `.trae/rules/<id>.md` | `.trae/mcp.json`（`mcpServers`） |
 | **IDEA** | `.idea/fe-kit/rules/*.md` | —（占位集成） | —（占位集成） |
 
@@ -86,6 +141,7 @@ Options:
 Commands:
   init            Initialize a new frontend project with Vue, React, or Next.js + TypeScript
   enhance         Enhance an existing frontend project with dev tools, skills, MCP, and rules
+  ai              Configure frontend AI tools and local ACP providers
   help [command]  display help for command
 ```
 
@@ -214,7 +270,7 @@ fe-kit enhance \
 2. 构建工具：`vite`、`webpack`、`rspack`、`next`（仅 Next.js）。
 3. 开发工具：`qoder`、`cursor`、`claude-code`、`vscode`、`codebuddy-cn`、`trae`、`idea`。
 4. MCP：`context7`、`exa-search`；默认不启用，包版本固定且写入前执行权限预检。
-5. Skills：交互模式只展示当前技术栈的推荐项；`--skills` 仍可显式启用安全审查、TDD、E2E、Vue 调试等专项能力。
+5. 交互模式展示技术栈推荐项、已保存的选择和可选的前端工作流。`--skills` 可显式启用专项能力。
 
 默认推荐矩阵：
 
@@ -226,6 +282,8 @@ fe-kit enhance \
 | Vue + Vue Router | 追加 `vue-router-best-practices` |
 | Vue + Pinia | 追加 `vue-pinia-best-practices` |
 | Nuxt（enhance） | `design-taste-frontend`、`vue-best-practices` |
+
+管理后台（`appType=admin`）将设计推荐换成 `implement-feature`。同时检测到 UI 库和请求入口时也会推荐该工作流。声明了 `@playwright/test` 的前端项目追加 `e2e-testing`。已识别的 Vue 2 与 Nuxt 2 跳过 Vue 3 专项推荐。已保存的选择优先，显式传入 `--skills` 只配置本次指定项，保留已安装的文件。
 
 `eval-harness`、旧版 `frontend-design`、`ui-ux-pro-max`、`using-superpowers` 和
 `verification-loop` 已从源码与发布包移除：它们分别存在运行时耦合、能力重叠或体积过大的问题。

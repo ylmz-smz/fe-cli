@@ -6,16 +6,16 @@ alwaysApply: false
 # React Component Conventions
 
 ## File Naming
-- PascalCase for component files: `UserProfile.tsx`.
+- PascalCase for component files: `UserProfile.{{jsxExtension}}`.
 - Co-locate styles, tests, and types with the component.
 
 ## Structure
-- Prefer function components with arrow syntax and explicit return types.
+- Follow nearby function components for declaration and export style.
 - One exported component per file.
 - Destructure props in the function signature.
 
 ## Props
-- Define props with TypeScript interfaces (not `type` aliases for components).
+- Follow local prop conventions. In TypeScript, reuse existing prop types where appropriate.
 - Use `React.PropsWithChildren<T>` for wrapper components.
 - Provide defaults via destructuring default values.
 

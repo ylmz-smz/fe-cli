@@ -117,6 +117,7 @@ function renderAgents(answers: InitAnswers): string {
     '## Boundaries',
     '',
     `- Application code lives in ${sourceRoot}.`,
+    '- Consult `.fe-kit/context.md` for detected files and project checks. Verify hints against the source.',
     '- Keep generated metadata under `.fe-kit/`; do not place product code there.',
     '- Keep changes minimal and preserve existing routes, props, APIs, and user workflows.',
     '',
@@ -213,7 +214,9 @@ async function writeBootstrapInstructions(
   const instructionsPath = path.join(projectPath, '.github', 'copilot-instructions.md');
 
   await fs.ensureDir(path.dirname(instructionsPath));
-  await fs.writeFile(instructionsPath, rendered.trimEnd() + '\n', 'utf-8');
+  if (!(await fs.pathExists(instructionsPath))) {
+    await fs.writeFile(instructionsPath, rendered.trimEnd() + '\n', { flag: 'wx' });
+  }
 }
 
 export async function generateBootstrapArtifacts(answers: InitAnswers): Promise<void> {
@@ -222,19 +225,17 @@ export async function generateBootstrapArtifacts(answers: InitAnswers): Promise<
   ];
 
   await ensureVisibleDirs(dirs);
+  const agentsPath = path.join(answers.projectPath, 'AGENTS.md');
 
   await Promise.all([
-    fs.writeFile(
-      path.join(answers.projectPath, 'AGENTS.md'),
-      renderAgents(answers),
-      'utf-8',
-    ),
+    answers.devTools.length && !(await fs.pathExists(agentsPath)) &&
+      fs.writeFile(agentsPath, renderAgents(answers), { flag: 'wx' }),
     fs.writeFile(
       path.join(answers.projectPath, 'docs', 'bootstrap', 'init-checklist.md'),
       renderChecklist(answers),
       'utf-8',
     ),
-    fs.writeFile(
+    answers.devTools.length && fs.writeFile(
       path.join(answers.projectPath, 'docs', 'bootstrap', 'project-bootstrap.prompt.md'),
       renderBootstrapSummary(answers),
       'utf-8',
@@ -244,8 +245,8 @@ export async function generateBootstrapArtifacts(answers: InitAnswers): Promise<
       renderStructure(answers),
       'utf-8',
     ),
-    writeBootstrapInstructions(answers.projectPath, answers),
+    answers.devTools.length && writeBootstrapInstructions(answers.projectPath, answers),
   ]);
 
-  logger.success('AGENTS.md and bootstrap documentation generated');
+  logger.success('Bootstrap documentation generated');
 }

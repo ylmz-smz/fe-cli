@@ -2,14 +2,13 @@ import type { ToolAdapter } from './types.js';
 import path from 'node:path';
 import { writeCodeBuddyRules } from '../core/rule-writers.js';
 import { logger } from '../utils/logger.js';
-import { mergeMcpServers } from './shared.js';
+import { installProjectSkills, mergeMcpServers } from './shared.js';
 
 export const codebuddyCnAdapter: ToolAdapter = {
   id: 'codebuddy-cn',
 
-  async applySkills(_ctx, skills) {
-    if (skills.length === 0) return;
-    logger.info('CodeBuddy: skills are applied through rules; no separate skills directory is needed.');
+  async applySkills(ctx, skills) {
+    await installProjectSkills(ctx.projectRoot, 'codebuddy-cn', skills);
   },
 
   async applyMcp(ctx, mcp) {

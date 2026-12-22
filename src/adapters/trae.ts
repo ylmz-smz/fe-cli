@@ -16,7 +16,7 @@ export const traeAdapter: ToolAdapter = {
 
     for (const skill of skills) {
       const filePath = path.join(dir, `${skill.id}.md`);
-      await fs.writeFile(filePath, skill.content, 'utf-8');
+      if (!(await fs.pathExists(filePath))) await fs.writeFile(filePath, skill.content, { flag: 'wx' });
     }
     logger.success('Trae: skills written to .trae/rules/');
   },
@@ -38,7 +38,8 @@ export const traeAdapter: ToolAdapter = {
     const rules = await loadRuleSources(ctx.framework, ctx);
     for (const rule of rules) {
       const filename = `${rule.category}-${rule.name}.md`;
-      await fs.writeFile(path.join(rulesDir, filename), rule.content + '\n', 'utf-8');
+      const file = path.join(rulesDir, filename);
+      if (!(await fs.pathExists(file))) await fs.writeFile(file, rule.content + '\n', { flag: 'wx' });
     }
     logger.success('Trae: rules written to .trae/rules/');
   },

@@ -72,20 +72,22 @@ async function detectCommitlintEnabled(projectRoot: string): Promise<boolean> {
 
 export async function resolveEnhanceDefaults(
   projectRoot: string,
+  skipAi = false,
 ): Promise<EnhancePromptDefaults> {
   const metaDir = path.join(projectRoot, META_DIR);
 
   const [toolsMeta, skillsMeta, mcpMeta, projectMeta, commitlintEnabled] = await Promise.all([
-    readJsonSafe<ToolsMeta>(path.join(metaDir, 'tools.json')),
-    readJsonSafe<SkillsMeta>(path.join(metaDir, 'skills.json')),
-    readJsonSafe<McpMeta>(path.join(metaDir, 'mcp.json')),
+    skipAi ? undefined : readJsonSafe<ToolsMeta>(path.join(metaDir, 'tools.json')),
+    skipAi ? undefined : readJsonSafe<SkillsMeta>(path.join(metaDir, 'skills.json')),
+    skipAi ? undefined : readJsonSafe<McpMeta>(path.join(metaDir, 'mcp.json')),
     readJsonSafe<ProjectMeta>(path.join(metaDir, 'project.json')),
     detectCommitlintEnabled(projectRoot),
   ]);
 
   const devTools = filterDevTools(toolsMeta?.selectedTools);
 
-  const projectProfile = projectMeta ? parseProjectProfile(projectMeta) : undefined;
+  const projectProfile = projectMeta && (projectMeta.schemaVersion || ['vue', 'react', 'next'].includes(projectMeta.framework))
+    ? parseProjectProfile(projectMeta) : undefined;
   const lintTools = projectProfile
     ? (Object.entries(projectProfile.quality)
       .filter(([tool, enabled]) => tool !== 'commitlint' && enabled)
@@ -109,7 +111,7 @@ export async function resolveEnhanceDefaults(
     qualityTools,
     skills,
     mcpServers,
-    hasSavedDevTools: Array.isArray(toolsMeta?.selectedTools),
+    hasSavedDevTools: projectMeta?.aiEnabled === false || Array.isArray(toolsMeta?.selectedTools),
     hasSavedQualityTools: Array.isArray(projectMeta?.lintTools) || commitlintEnabled,
     hasSavedSkills: Array.isArray(skillsMeta?.enabled),
     hasSavedMcpServers: Array.isArray(mcpMeta?.enabled),

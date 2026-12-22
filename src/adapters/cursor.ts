@@ -3,14 +3,13 @@ import type { ToolAdapter } from './types.js';
 import { TOOL_CONFIG_PATHS } from '../core/paths.js';
 import { writeCursorRules } from '../core/rule-writers.js';
 import { logger } from '../utils/logger.js';
-import { mergeMcpServers } from './shared.js';
+import { installProjectSkills, mergeMcpServers } from './shared.js';
 
 export const cursorAdapter: ToolAdapter = {
   id: 'cursor',
 
-  async applySkills(_ctx, skills) {
-    if (skills.length === 0) return;
-    logger.info('Cursor: skills are applied through rules; no separate skills directory is needed.');
+  async applySkills(ctx, skills) {
+    await installProjectSkills(ctx.projectRoot, 'cursor', skills);
   },
 
   async applyMcp(ctx, mcp) {
