@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { runGit } from './run-report.js';
 
-type Version = { text: string; mode: number };
+export type Version = { text: string; mode: number };
 type Edit = { file: string; before: Version | null; after: Version | null };
 type RecordData = { root: string; state: string; edits: Edit[] };
 
@@ -20,7 +20,7 @@ function git(root: string, ...args: string[]) {
   return result.stdout;
 }
 
-function state(root: string) {
+export function reviewState(root: string) {
   const head = runGit(root, 'rev-parse', '--verify', '-q', 'HEAD');
   if (head.status !== 0 && head.status !== 1) throw new Error('Cannot read Git HEAD.');
   return hash(head.stdout + '\0' + git(root, 'ls-files', '--stage', '-z', '--', '.'));
@@ -46,7 +46,11 @@ function eligible(file: string) {
 }
 
 // undefined means unsafe or outside the review scope. null means absent.
-function readVersion(root: string, file: string): Version | null | undefined {
+export function readVersion(
+  root: string,
+  file: string,
+  limit = maxFile,
+): Version | null | undefined {
   if (!eligible(file)) return;
   let dir = root;
   for (const part of file.split('/').slice(0, -1)) {
@@ -58,8 +62,28 @@ function readVersion(root: string, file: string): Version | null | undefined {
   const target = path.join(root, file);
   const stat = fs.lstatSync(target, { throwIfNoEntry: false });
   if (!stat) return null;
-  if (!stat.isFile() || stat.nlink !== 1 || stat.size > maxFile || stat.mode & 0o7000) return;
-  const bytes = fs.readFileSync(target);
+  if (!stat.isFile() || stat.nlink !== 1 || stat.size > limit || stat.mode & 0o7000) return;
+  // Reject a file swapped between the path checks and opening the descriptor.
+  const fd = fs.openSync(
+    target,
+    fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
+  );
+  let bytes: Buffer;
+  try {
+    const opened = fs.fstatSync(fd);
+    if (
+      opened.dev !== stat.dev ||
+      opened.ino !== stat.ino ||
+      opened.nlink !== 1 ||
+      opened.size > limit ||
+      !opened.isFile()
+    )
+      return;
+    bytes = fs.readFileSync(fd);
+    if (bytes.length > limit) return;
+  } finally {
+    fs.closeSync(fd);
+  }
   const text = bytes.toString('utf8');
   if (bytes.includes(0) || !Buffer.from(text).equals(bytes)) return;
   return { text, mode: stat.mode & 0o777 };
@@ -122,8 +146,11 @@ function diff(edits: Edit[]) {
 
 function recordPath(root: string, id: string, create = false) {
   if (!/^[a-f0-9]{32}$/.test(id)) throw new Error('Invalid rollback ID.');
-  const base = path.join(os.homedir(), '.fe-kit');
+  const base = path.join(fs.realpathSync(os.homedir()), '.fe-kit');
   const dir = path.join(base, 'runs');
+  const relative = path.relative(fs.realpathSync(root), dir);
+  if (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative))
+    throw new Error('Review storage must be outside the project.');
   for (const folder of [base, dir]) {
     if (!fs.lstatSync(folder, { throwIfNoEntry: false })) {
       if (!create) throw new Error('Review record not found.');
@@ -131,14 +158,21 @@ function recordPath(root: string, id: string, create = false) {
     }
     if (!fs.lstatSync(folder).isDirectory()) throw new Error('Unsafe review storage directory.');
   }
-  const relative = path.relative(root, fs.realpathSync(dir));
-  if (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative))
-    throw new Error('Review storage must be outside the project.');
   return path.join(dir, id + '.json');
 }
 
+export function saveRollback(root: string, initialState: string, edits: Edit[]) {
+  const data = JSON.stringify({ root, state: initialState, edits });
+  const id = hash(data);
+  const target = recordPath(root, id, true);
+  if (!fs.existsSync(target)) fs.writeFileSync(target, data, { flag: 'wx', mode: 0o600 });
+  else if (!fs.lstatSync(target).isFile() || fs.readFileSync(target, 'utf8') !== data)
+    throw new Error('Invalid existing review record.');
+  return id;
+}
+
 export function startReview(root: string) {
-  const initialState = state(root);
+  const initialState = reviewState(root);
   const original = inventory(root);
   const ignored = new Set(
     git(
@@ -172,16 +206,10 @@ export function startReview(root: string) {
       }
       if (!same(before, after)) edits.push({ file, before, after });
     }
-    const indexChanged = state(root) !== initialState;
+    const indexChanged = reviewState(root) !== initialState;
     let rollbackId: string | null = null;
     if (edits.length && !indexChanged) {
-      const data = JSON.stringify({ root, state: initialState, edits });
-      const id = hash(data);
-      const target = recordPath(root, id, true);
-      if (!fs.existsSync(target)) fs.writeFileSync(target, data, { flag: 'wx', mode: 0o600 });
-      else if (!fs.lstatSync(target).isFile() || fs.readFileSync(target, 'utf8') !== data)
-        throw new Error('Invalid existing review record.');
-      rollbackId = id;
+      rollbackId = saveRollback(root, initialState, edits);
     }
     return {
       files: edits.map((edit) => edit.file),
@@ -206,7 +234,7 @@ export function prepareRollback(root: string, id: string) {
       throw new Error('File changed or unsafe. Rollback refused: ' + file);
   }
   function check() {
-    if (record.root !== root || record.state !== state(root))
+    if (record.root !== root || record.state !== reviewState(root))
       throw new Error('Project, HEAD or index changed. Rollback refused.');
     for (const edit of record.edits) assertUnchanged(edit);
   }
@@ -228,17 +256,31 @@ export function prepareRollback(root: string, id: string) {
           continue;
         }
         fs.mkdirSync(path.dirname(target), { recursive: true });
-        const tmp = path.join(path.dirname(target), '.fe-kit-' + randomUUID() + '.tmp');
-        fs.writeFileSync(tmp, before.text, { flag: 'wx', mode: 0o600 });
-        try {
-          fs.chmodSync(tmp, before.mode);
-          assertUnchanged(edit);
-          if (after) fs.renameSync(tmp, target);
-          else fs.linkSync(tmp, target);
-        } finally {
-          fs.rmSync(tmp, { force: true });
-        }
+        replaceVersion(target, before, Boolean(after), () => assertUnchanged(edit));
       }
     },
   };
+}
+
+export function replaceVersion(
+  target: string,
+  version: Version,
+  existing: boolean,
+  check: () => void,
+) {
+  const tmp = path.join(path.dirname(target), '.fe-kit-' + randomUUID() + '.tmp');
+  const fd = fs.openSync(tmp, 'wx', 0o600);
+  try {
+    try {
+      fs.writeFileSync(fd, version.text);
+      fs.fchmodSync(fd, version.mode);
+    } finally {
+      fs.closeSync(fd);
+    }
+    check();
+    if (existing) fs.renameSync(tmp, target);
+    else fs.linkSync(tmp, target);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
 }

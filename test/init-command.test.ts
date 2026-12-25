@@ -81,6 +81,10 @@ test('initCommand supports non-interactive options mode', async () => {
     assert.equal(projectMeta.appType, 'admin');
     assert.equal(projectMeta.preset, 'enterprise');
     assert.deepEqual(projectMeta.testing, { unit: 'vitest', e2e: 'playwright' });
+    const pkg = await fs.readJson(path.join(projectPath, 'package.json'));
+    assert.ok(pkg.devDependencies['@types/node']);
+    const vitest = await fs.readFile(path.join(projectPath, 'vitest.config.ts'), 'utf8');
+    assert.ok(vitest.includes("exclude: [...configDefaults.exclude, 'e2e/**']"));
   } finally {
     await fs.remove(tmpRoot);
   }

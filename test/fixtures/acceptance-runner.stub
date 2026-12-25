@@ -1,0 +1,53 @@
+#!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
+const args = process.argv.slice(2);
+const output = args.find((a) => a.startsWith('--outputFile='));
+const browser = !output;
+const report = browser
+  ? process.env.PLAYWRIGHT_JSON_OUTPUT_FILE
+  : output.slice('--outputFile='.length);
+const file = browser ? 'e2e/orders.spec.ts' : 'tests/orders.test.ts';
+const title = '@pagination resets after filtering';
+const source = fs.readFileSync(
+  fs.existsSync('src/App.jsx') ? 'src/App.jsx' : 'src/Button.tsx',
+  'utf8',
+);
+const ok = source === 'fixed' || source.includes('busy = true');
+const status = ok ? 'passed' : 'failed';
+const details = { message: 'error: private-assertion-text', attachments: ['secret.png'] };
+const result = browser
+  ? {
+      config: { rootDir: path.resolve('e2e') },
+      errors: [],
+      suites: [
+        {
+          title: 'orders',
+          specs: [
+            {
+              file: 'orders.spec.ts',
+              title,
+              tests: [
+                {
+                  projectName: 'chromium',
+                  status: ok ? 'expected' : 'unexpected',
+                  expectedStatus: 'passed',
+                  results: [{ status, ...details }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+  : {
+      success: ok,
+      testResults: [
+        { name: path.resolve(file), assertionResults: [{ fullName: title, status, ...details }] },
+      ],
+    };
+if (process.env.CI !== 'true' || !args.includes('--reporter=json') || !args.includes('@pagination'))
+  process.exit(2);
+fs.writeFileSync(report, JSON.stringify(result));
+console.log('private-console-output');
+process.exitCode = ok ? 0 : 1;

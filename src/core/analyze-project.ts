@@ -119,6 +119,7 @@ export async function analyzeProject(root: string) {
       'type-check',
       'test',
       'test:unit',
+      'test:component',
       'test:e2e',
       'e2e',
       'build',

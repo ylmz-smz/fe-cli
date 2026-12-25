@@ -434,6 +434,7 @@ async function patchPackageJson(answers: InitAnswers): Promise<void> {
 
   if (answers.testing?.e2e === 'playwright') {
     devDeps['@playwright/test'] = versions.testing.playwright;
+    devDeps['@types/node'] = versions.language.nodeTypes;
   }
 
   if (bundler === 'vite') {
@@ -558,37 +559,23 @@ async function writeVitestFiles(answers: InitAnswers): Promise<void> {
   const testsDir = path.join(answers.projectPath, 'tests');
   await fs.ensureDir(testsDir);
 
-  const config =
-    answers.framework === 'vue'
-      ? [
-          "import vue from '@vitejs/plugin-vue';",
-          "import { defineConfig } from 'vitest/config';",
-          '',
-          'export default defineConfig({',
-          '  plugins: [vue()],',
-          "  test: { environment: 'jsdom' },",
-          '});',
-          '',
-        ]
-      : answers.framework === 'next'
-        ? [
-            "import react from '@vitejs/plugin-react';",
-            "import { defineConfig } from 'vitest/config';",
-            '',
-            'export default defineConfig({',
-            '  plugins: [react()],',
-            "  test: { environment: 'node' },",
-            '});',
-            '',
-          ]
-        : [
-            "import { defineConfig } from 'vitest/config';",
-            '',
-            'export default defineConfig({',
-            "  test: { environment: 'jsdom' },",
-            '});',
-            '',
-          ];
+  const browser = answers.testing?.e2e === 'playwright';
+  const vue = answers.framework === 'vue';
+  const next = answers.framework === 'next';
+  const config = [
+    ...(vue ? ["import vue from '@vitejs/plugin-vue';"] : []),
+    ...(next ? ["import react from '@vitejs/plugin-react';"] : []),
+    browser
+      ? "import { configDefaults, defineConfig } from 'vitest/config';"
+      : "import { defineConfig } from 'vitest/config';",
+    '',
+    'export default defineConfig({',
+    ...(vue ? ['  plugins: [vue()],'] : []),
+    ...(next ? ['  plugins: [react()],'] : []),
+    `  test: { environment: '${next ? 'node' : 'jsdom'}'${browser ? ", exclude: [...configDefaults.exclude, 'e2e/**']" : ''} },`,
+    '});',
+    '',
+  ];
 
   const appImport =
     answers.framework === 'vue'
@@ -647,6 +634,11 @@ async function writePlaywrightFiles(answers: InitAnswers): Promise<void> {
   await fs.ensureDir(e2eDir);
 
   const port = answers.bundler === 'vite' ? 5173 : answers.bundler === 'next' ? 3000 : 8080;
+  const manager = answers.packageManager ?? 'pnpm';
+  const devArgs =
+    answers.bundler === 'vite'
+      ? (manager === 'npm' ? ' --' : '') + ' --host 127.0.0.1 --strictPort'
+      : '';
   const config = [
     "import { defineConfig, devices } from '@playwright/test';",
     '',
@@ -655,7 +647,7 @@ async function writePlaywrightFiles(answers: InitAnswers): Promise<void> {
     "  use: { baseURL: 'http://127.0.0.1:" + port + "' },",
     "  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],",
     '  webServer: {',
-    `    command: '${answers.packageManager ?? 'pnpm'} run dev',`,
+    `    command: '${manager} run dev${devArgs}',`,
     `    url: 'http://127.0.0.1:${port}',`,
     '    reuseExistingServer: !process.env.CI,',
     '  },',

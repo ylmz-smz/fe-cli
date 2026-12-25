@@ -673,3 +673,75 @@ test('manifest changes by a check prevent further scripts and repair attempts', 
   assert.equal(result.attempts.length, 1);
   assert.equal(result.attempts[0].checks.length, 1);
 });
+
+test(
+  'local acceptance, baseline, repair and repeat verification separate build from behavior',
+  posix,
+  (t) => {
+    const { project, bin, run, invoke, home } = codingFixture(t);
+    const component = 'tests/orders.test.ts',
+      browser = 'e2e/orders.spec.ts';
+    const flags = ['--component', component, '--browser', browser, '--scenario', 'pagination'];
+    const pkg = path.join(project, 'package.json');
+    fs.writeJsonSync(pkg, {
+      packageManager: 'npm@10',
+      dependencies: { react: '19' },
+      scripts: {
+        build: 'node -e "console.log(42)"',
+        test: 'vitest run',
+        'test:e2e': 'playwright test',
+      },
+    });
+    for (const file of [component, browser]) fs.outputFileSync(path.join(project, file), 'fixture');
+    for (const name of ['vitest', 'playwright']) {
+      const program = path.join(bin, name);
+      fs.copyFileSync(
+        fileURLToPath(new URL('./fixtures/acceptance-runner.stub', import.meta.url)),
+        program,
+      );
+      fs.chmodSync(program, 0o755);
+    }
+    const local = ['ai', 'accept', ...flags, '--json'];
+    assert.match(run(local, false), /--yes/);
+    assert.equal(JSON.parse(run([...local, '--dry-run'])).acceptance.rounds.length, 0);
+    const failed = JSON.parse(run([...local, '--yes'], false));
+    assert.equal(failed.acceptance.status, 'failed');
+    assert.equal(failed.acceptance.rounds[0].results.length, 2);
+    assert.ok(!fs.existsSync(path.join(home, 'started')));
+    const result = invoke('修复分页 EDIT', [...flags, '--verify', 'build', '--repair', '1']);
+    assert.equal(result.attempts[0].checks[0].exitCode, 0);
+    assert.equal(result.attempts[0].checks[1].exitCode, 1);
+    assert.equal(result.acceptance.status, 'passed');
+    assert.equal(result.acceptance.regression, 'failed-to-passed');
+    assert.deepEqual(
+      result.acceptance.rounds.map((r: { status: string }) => r.status),
+      ['failed', 'failed', 'passed'],
+    );
+    assert.doesNotMatch(
+      JSON.stringify(result) + fs.readFileSync(path.join(home, 'prompt'), 'utf8'),
+      /private-assertion-text|private-console-output|secret.png/,
+    );
+    const again = invoke('检查分页', flags);
+    assert.equal(again.acceptance.regression, 'already-passing');
+  },
+);
+
+test('missing tests provide a pending manual checklist and do not start ACP', posix, (t) => {
+  const { home, run, invoke } = codingFixture(t);
+  const options = ['--scenario', 'double-submit', '--browser', 'e2e/missing.spec.ts'];
+  const manual = JSON.parse(run(['ai', 'accept', ...options, '--json'], false));
+  assert.equal(manual.acceptance.status, 'pending');
+  assert.match(manual.acceptance.manual.join(' '), /回车/);
+  assert.match(invoke('fix', options, false).error, /pending/);
+  assert.ok(!fs.existsSync(path.join(home, 'started')));
+  for (const file of [
+    '../../outside.test.js',
+    '--option.test.ts',
+    'src/.env.test.ts',
+    'src/answer.js',
+  ])
+    assert.match(
+      run(['ai', 'accept', '--component', file, '--dry-run', '--json'], false),
+      /package-relative/,
+    );
+});

@@ -518,8 +518,60 @@ fe-kit ai run "给出分页状态管理方案" --model coder-large
 - `--base-url` 包含网关的版本前缀，省略末尾的具体 API 路由。要求 HTTPS，仅允许回环地址使用 HTTP。禁止 URL 用户信息、查询串和片段。不要把令牌放入路径。直连请求拒绝重定向。
 - `--api-key-env` 填环境变量名，运行时发送 Bearer 凭据。无鉴权服务显式选择 `--no-auth`。注册和预览不要求密钥就绪，`ai doctor` 可离线检查默认网关的变量。仅在确定信任网关和项目时使用。
 - `models` 与网关 `test` 通过 [GET /models](https://developers.openai.com/api/reference/resources/models/methods/list) 查询模型目录，超时 10 秒。目录可见不保证能调用模型。仅开放推理路由的网关可以直接指定已知模型运行。`use` 不发起网络请求。
-- `ai run` 直连时调用 [POST /chat/completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)，使用非流式 JSON。仅发送预览中的提示，含任务、项目地图和所选内置工作流。项目地图可能包含文件名及技术栈。不会读取源文件正文作为提示，不提供工具，不执行验证或写文件。需要审查具体 diff 时请选用 ACP。
-- `--model` 只修改本次请求，`--provider` 只覆盖本次选择。非交互模式或 `--json` 需显式传入 `--yes`。JSON 的 `mode` 为 `gateway` 时，`output` 是文本建议，`ok` 表示取得有效文本。直连模式不接受 `--verify`、`--repair`、`--review`。
+- `ai run` 默认直连问答时调用 [POST /chat/completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)，使用非流式 JSON。仅发送预览中的提示，含任务、项目地图和所选内置工作流。项目地图可能包含文件名及技术栈。不会读取源文件正文作为提示，不提供工具，不执行验证或写文件。需查看拟议修改可用下方的补丁预览。
+- `--model` 只修改本次请求，`--provider` 只覆盖本次选择。非交互模式或 `--json` 需显式传入 `--yes`。JSON 的 `mode` 为 `gateway` 时，`output` 是文本建议，`ok` 表示取得有效文本。默认问答不接受 `--verify`、`--repair`、`--review`。
+
+#### 网关补丁预览
+
+在可信应用的 `package.json` 所在目录运行。需要已注册的直连网关，无需安装外部 Agent。以下路径替换为项目中的实际文件。
+
+```bash
+fe-kit ai run "修复订单筛选没有重置页码" --provider team --patch --dry-run
+fe-kit ai run "修复订单筛选没有重置页码" --provider team --patch
+```
+
+1. 不带 `--source` 时，CLI 在本机按项目地图、文件名和任务关键词查找源码。最多检查 128 个候选文件，返回最多 12 个范围，每段最多 60 行。`--dry-run` 只列出候选，不会请求网关。结果不完整时可手动指定范围。
+2. 交互终端用空格选择、回车查看。逐段检查源码与目标网关、模型，确认后才发送一次请求。取消不发送，若只需要建议，去掉 `--patch` 和源码相关选项即可。请求包含任务、简要技术栈、内置 `fix-bug` 工作流、选中路径与片段。供应方可收到源码，调用可能产生费用。
+3. 模型须返回仅含 `edits` 数组的 JSON 对象，每项包含 `file`、`before`、`after`、`reason`。最多 16 处替换，替换文本合计最多 32 KiB。原文需在全文件唯一且位于所选范围。出现越界、重叠、空替换、文件变化或格式错误时整份拒绝。可缩小或调整范围后手动重试，CLI 不会自动换模型或重试。
+4. 成功时显示理由和本地生成的 diff。只预览，不执行修改、检查或回滚，不生成运行快照。JSON 中 `mode` 为 `patch`，`proposal.applied` 为 `false`。`ok` 只表示提案通过结构和范围校验，业务行为仍需验证。
+
+**指定范围和非交互确认**
+
+```bash
+fe-kit ai run "修复订单筛选没有重置页码" --provider team --patch \
+  --source src/pages/Orders.vue:10-45 --source tests/orders.spec.ts --dry-run --json
+
+# 审阅完整 prompt 后，将占位符替换为上一步返回的 digest
+fe-kit ai run "修复订单筛选没有重置页码" --provider team --patch \
+  --source src/pages/Orders.vue:10-45 --source tests/orders.spec.ts \
+  --approve-source "<digest>" --yes --json
+```
+
+- 行号从 1 开始，包含首尾行。省略行号选择全文。每个文件一段，最多 6 个文件，单文件上限 128 KiB，片段合计上限 32 KiB。换行按 LF 处理。只允许当前包内常见源码和测试目录中的 JS、TS、JSX、TSX、Vue、CSS、SCSS、Less 等文本文件。跳过嵌套包、链接、隐藏路径、配置、依赖和疑似敏感内容。Git 仓库按已跟踪及未忽略的新文件筛选。检测无法识别全部秘密，发送前务必检查。
+- 带 `--source` 的预览会输出完整请求提示词，包含源码。避免写入公共日志。`--json` 或无交互运行必须同时提供 `--yes` 和经审阅的 `--approve-source`。摘要绑定供应方 ID、地址、模型和完整提示词，相同请求可复用，内容变化需要重新确认。不要自动把未经审阅的预览转为授权。
+- 补丁模式仅支持 `fix-bug`，不能与 `--agent` 同用。默认预览不能使用 `--verify`、`--repair` 或 `--review`。当前不能新增、删除或重命名文件。
+
+#### 授权写入与恢复
+
+在可信 Git 工作区的前端包目录运行。保留 `--patch` 并增加 `--apply`。无需本机 OpenCode。
+
+```bash
+fe-kit ai run "修复订单筛选没有重置页码" --provider team --patch --apply \
+  --source src/pages/Orders.vue:10-45 --verify auto --repair 1
+```
+
+1. **确认发送。** 核对片段、目标网关和模型。未指定 `--source` 时先交互选择。每轮都会单独询问，`--yes` 不能代为确认。实际写入不支持 `--json`、非交互终端或 `--approve-source`。可加 `--dry-run` 离线查看计划。
+2. **确认写入。** 检查整份 diff 和将执行的本机命令，确认才写入。整个提案一起授权。写入前重新检查所选文件、目录、权限、Git HEAD 和当前包暂存区。单个文件以同目录临时文件替换，保留原有 LF 或 CRLF。混用换行的目标文件将被拒绝。
+3. **核对验证。** `--verify auto` 沿用[自动选择检查](#验证修复与回滚)的顺序，也可指定 `--verify typecheck` 等已有脚本。省略时显示 `not run`。脚本成功为 `passed`，失败为 `failed`，中断或文件冲突可能显示 `incomplete`。脚本及其加载的改动会以当前用户权限执行，可以访问环境变量、网络和文件。仅在确认代码和项目可信时运行。
+4. **决定是否修复。** 指定 `--repair 1` 至 `--repair 3` 需要同时开启脚本验证或下方的专项验收。检查返回非零退出码时，CLI 展示过滤后的诊断和更新片段。过滤可能遗漏敏感信息。确认后才发给同一网关，并再次展示新 diff 请求写入授权。不会自动扩大原文范围。每轮写入后从头验证。取消修复或耗尽次数时保留已写改动并返回失败。共享超时包含交互等待，默认 600 秒。
+5. **按需恢复。** 无需额外加 `--review`。本地 `~/.fe-kit/runs/` 会保存完整文件的明文前后版本，包括所选行之外的内容，可能保留中间快照。使用最后打印的 ID 预览并恢复全部已写轮次。
+
+```bash
+fe-kit ai rollback <id> --dry-run
+fe-kit ai rollback <id>
+```
+
+多文件写入不具备事务性。中途失败时核对已写文件列表和回滚命令。回滚保留任务开始时未提交的内容，只涵盖 fe-kit 实际替换的文件。验证脚本产生的其他文件和外部副作用需另行检查。HEAD、当前包暂存区或目标文件随后发生改变时，回滚会拒绝覆盖。请先人工核对并保存后续修改。
 
 #### 用网关执行编码
 
@@ -530,6 +582,50 @@ fe-kit ai run "修复分页切换" --provider team --agent opencode --verify aut
 此模式需要本机 OpenCode 和支持流式工具调用的模型。fe-kit 通过子进程环境注入本次模型配置，沿用 ACP 权限和验证流程。当前适配在 OpenCode 1.3.2 上验证。会话无法确认选中的模型时停止发送任务。若会话结束没有可见文本，将报告错误，并跳过后续验证和修复。JSON 的 `mode` 为 `acp`，`agent` 为 `opencode`，`provider` 为网关 ID。
 
 如果已设置 `OPENCODE_CONFIG_CONTENT`，需为 JSON 对象。子进程会覆盖其中的 `provider`、`enabled_providers`、`model` 和 `small_model`。本机和项目的 OpenCode 配置仍可能生效。OpenCode 和验证脚本能访问继承的环境变量，工具及插件可能自行联网或修改配置文件。请检查 `--review` 中的实际变更。其他 ACP 程序继续使用各自的模型配置。
+
+### 前端专项验收
+
+在目标应用目录运行。只选择已有的测试文件，CLI 不安装依赖、不生成或覆盖测试。首次建议先看计划。
+
+```bash
+fe-kit ai accept --component tests/orders.test.tsx --browser e2e/orders.spec.ts --dry-run
+fe-kit ai accept --component tests/orders.test.tsx --scenario pagination
+fe-kit ai accept --browser e2e/orders.spec.ts --scenario double-submit --yes --json
+fe-kit ai accept --scenario pagination
+```
+
+最后一条仅提供人工核对步骤，结果为待验证。无需配置 Provider。实际测试在本机运行，可能启动项目服务、连接网络、加载项目代码或修改测试数据。仅对可信仓库和测试环境使用。非交互运行脚本须传 `--yes`。使用 `--timeout` 限制总秒数，默认 600。
+
+| 参数 | 支持的 package.json 脚本 | 验收范围 |
+| --- | --- | --- |
+| `--component <file>` | `test:component`、`test:unit` 或 `test` 的内容为 `vitest run` | 指定 Vitest 文件中的实际测试结果 |
+| `--browser <file>` | `test:e2e` 或 `e2e` 的内容为 `playwright test` | 指定浏览器用例在配置项目中的执行结果 |
+| `--scenario pagination` | 用例标题含独立的 `@pagination` 标记 | 第 3 页筛选、重置为第 1 页、清空筛选 |
+| `--scenario double-submit` | 用例标题含独立的 `@double-submit` 标记 | 重复触发、请求计数、失败后重试 |
+
+每层选择一个应用包内相对路径，如 `tests/orders.test.tsx`。文件名须为 `.test` 或 `.spec` 加 JS / TS 系列后缀，不能含空格或通配符。两层可同时选，省略 `--scenario` 时检查所选文件。场景标记用于筛选，实际覆盖范围取决于测试中的断言。自定义封装脚本暂不自动推断参数。
+
+**与编码任务一起使用**
+
+```bash
+fe-kit ai run "修复筛选后仍在第 3 页" --provider team --patch --apply \
+  --source src/Orders.tsx --component tests/orders.test.tsx --browser e2e/orders.spec.ts \
+  --scenario pagination --verify build --repair 1
+
+fe-kit ai run "修复重复提交" --provider qoder --browser e2e/orders.spec.ts \
+  --scenario double-submit --yes --json
+```
+
+1. 编码前先运行相同的定向测试。能复现失败时可继续，缺少可用基线时停止。网关写入模式会先确认基线，不允许把验收文件选为可编辑源码。
+2. 写入后先执行显式指定的 `--verify`，失败时该轮专项验收待验证。随后对照原用例重跑。两层分别记录。用例失败时可按 `--repair` 上限修复。专项用例只提供分层状态给修复流程，不自动转发用例正文、原始报告、截图或测试日志。普通 `--verify` 仍沿用原有诊断筛选，外部 ACP 工具和项目脚本有自身权限。
+3. 终端输出每轮结果，JSON 从 `acceptance.rounds` 读取 `before`、`after` 或独立验收的 `current`。成功执行匹配用例才计为 `passed`。断言失败为 `failed`。没有匹配项、跳过、缺浏览器、缺少可解析的报告或改动验收文件等情况为 `pending`。验收未通过时退出码非零，预览除外。
+4. `acceptance.regression` 的 `failed-to-passed` 表示原失败用例组转为通过，`already-passing` 表示原本已通过，`regressed` 表示原通过用例组出现失败，`still-failing` 表示两次都有失败。无法对照时为 `unconfirmed`。测试文件及常规根目录 Vitest、Vite、Playwright 配置发生变化时不能据此认定修复。报告无法证明未被用例覆盖的行为。
+
+**环境与排查**
+
+- 定向运行设置 `CI=true`，Playwright 禁用重试和更新快照。CLI 只解析本轮独立的临时 JSON 文件，单份最多 4 MiB，结束后清理。需要分析详细错误时，在本机直接运行对应测试脚本。
+- 新模板将 `e2e/**` 排除在 Vitest 外。旧项目同时启用两者时，在现有 Vitest 配置中从 `vitest/config` 导入 `configDefaults`，在保留自定义排除项的基础上加入 `...configDefaults.exclude` 和 `'e2e/**'`。Playwright 配置使用 `process.env.CI` 时需要 Node 类型声明。
+- 浏览器缺失时先检查 Playwright 安装及配置。确认服务指向本次工作区，建议配置 `webServer.reuseExistingServer: !process.env.CI`。避免复用旧服务或连接生产环境。
 
 ### 运行 ACP 编码任务
 
@@ -585,7 +681,7 @@ fe-kit ai run "修复重复提交并补测试" --provider opencode --verify auto
 fe-kit ai run "修复重复提交并补测试" --provider opencode --verify auto --repair 1 --review
 ```
 
-`--repair` 需要同时指定 `--verify` 或 `--verify <脚本名或 auto>`。默认最多额外修复一次，可设置 1 到 3 次。每次检查返回非零退出码后，CLI 使用相同供应方开启新会话，带上原任务、失败命令、退出码和筛选后的诊断行。修复使用 `fix-bug` 工作流，`--skill none` 继续关闭工作流正文。随后从第一项重新检查。只读工作流 `review-diff`、`verify-change` 不允许开启修复。
+`--repair` 需要同时指定 `--verify`、`--verify <脚本名或 auto>`，或前端专项验收文件。默认最多额外修复一次，可设置 1 到 3 次。每次检查返回非零退出码后，CLI 使用相同供应方开启新会话，带上原任务、失败命令、退出码和筛选后的诊断行。修复使用 `fix-bug` 工作流，`--skill none` 继续关闭工作流正文。随后从第一项重新检查。只读工作流 `review-diff`、`verify-change` 不允许开启修复。
 
 诊断从失败脚本输出末尾提取，排除部分常见凭据和命令回显，最多 12 行、2000 字符，仍可能包含敏感信息。启用前应确认允许发送日志片段和产生额外模型费用。拒绝授权、超时、中断、会话失败、脚本启动失败、检测到 package.json 内容变化时均停止，不再修复。通过复验仍应核对原问题和测试覆盖。
 

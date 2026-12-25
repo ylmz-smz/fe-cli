@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer, type RequestListener } from 'node:http';
 import { createRequire } from 'node:module';
@@ -287,3 +287,99 @@ test(
     assert.equal(failed.check, null);
   },
 );
+
+test('patch mode approves the exact gateway request and only previews authorized edits', async (t) => {
+  const { invoke, register, project, home } = fixture(t);
+  const requests: string[] = [];
+  const file = 'src/App.jsx';
+  const src = path.join(project, file);
+  const content = '// hidden prefix\nconst disabled = false;\n// hidden suffix\n';
+  fs.writeFileSync(src, content);
+  fs.outputFileSync(
+    path.join(project, 'tests/button.test.ts'),
+    'expect(button.disabled).toBe(true);',
+  );
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: project });
+  git('init', '-q');
+  git('add', '.');
+  const index = path.join(project, '.git/index');
+  const initial = fs.readFileSync(index);
+  const edit = {
+    file,
+    before: 'disabled = false',
+    after: 'disabled = true',
+    reason: '防止重复提交',
+  };
+  const url = await serve(t, async (req, res) => {
+    assert.equal(req.method, 'POST');
+    assert.equal(req.url, '/v1/chat/completions');
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    requests.push(JSON.parse(body).messages[0].content);
+    const edits = requests.length === 1 ? [edit] : [edit, { ...edit, file: 'src/Other.jsx' }];
+    res.end(
+      JSON.stringify({
+        choices: [{ message: { content: JSON.stringify({ edits }) }, finish_reason: 'stop' }],
+      }),
+    );
+  });
+  await register(url);
+  const flags = ['--provider', 'team', '--patch'];
+  const list = await invoke([...flags, '--dry-run']);
+  assert.ok(list.candidates.includes('src/App.jsx:1-3'));
+  assert.ok(!list.prompt);
+  const selected = [...flags, '--source', file + ':2-2', '--source', 'tests/button.test.ts'];
+  const plan = await invoke([...selected, '--dry-run']);
+  assert.equal(plan.mode, 'patch');
+  assert.equal(plan.skill, 'fix-bug');
+  assert.match(plan.digest, /^[\da-f]{64}$/);
+  assert.match(plan.prompt, /const disabled = false/);
+  assert.match(plan.prompt, /expect\(button.disabled\)/);
+  assert.doesNotMatch(JSON.stringify(plan), /hidden/);
+  assert.match((await invoke(selected, false)).error, /approve-source/);
+  const authorized = [...selected, '--approve-source', plan.digest];
+  const apply = [...selected, '--apply', '--verify', 'auto', '--repair', '1'];
+  const applyPlan = await invoke([...apply, '--dry-run']);
+  assert.equal(applyPlan.applyRequested, true);
+  assert.equal(applyPlan.verification, 'npm run verify');
+  assert.equal(applyPlan.repairLimit, 1);
+  assert.equal(applyPlan.reviewRequested, true);
+  assert.match((await invoke(apply, false)).error, /interactive terminal/);
+  assert.match((await invoke([...authorized, '--apply'], false)).error, /interactive terminal/);
+  assert.match((await invoke(['--provider', 'team', '--apply'], false)).error, /requires --patch/);
+  assert.match(
+    (await invoke([...selected, '--apply', '--repair', '--dry-run'], false)).error,
+    /--repair/,
+  );
+  assert.match((await invoke([...authorized, '--model', 'other'], false)).error, /approve-source/);
+  fs.writeFileSync(src, content.replace('false', 'null'));
+  assert.match((await invoke(authorized, false)).error, /approve-source/);
+  fs.writeFileSync(src, content);
+  for (const extra of [
+    ['--agent', 'opencode'],
+    ['--review'],
+    ['--verify', 'auto'],
+    ['--skill', 'review-diff'],
+  ])
+    assert.equal((await invoke([...authorized, ...extra], false)).ok, false);
+  assert.deepEqual(requests, []);
+  const result = await invoke(authorized);
+  assert.equal(result.ok, true);
+  assert.equal(result.proposal.applied, false);
+  assert.match(result.proposal.diff, /\+const disabled = true;/);
+  assert.doesNotMatch(JSON.stringify(result), /hidden/);
+  assert.equal(result.changes, null);
+  assert.equal(result.check, null);
+  assert.equal(result.review, null);
+  const rejected = await invoke(authorized, false);
+  assert.match(rejected.error, /unselected/);
+  assert.equal(rejected.proposal, undefined);
+  assert.deepEqual(requests, [plan.prompt, plan.prompt]);
+  assert.deepEqual(fs.readFileSync(index), initial);
+  assert.equal(fs.readFileSync(src, 'utf8'), content);
+  assert.equal(
+    git('status', '--porcelain', '--untracked-files=all').toString().includes('??'),
+    false,
+  );
+  assert.ok(!fs.existsSync(path.join(home, '.fe-kit/runs')));
+});

@@ -42,7 +42,40 @@ fe-kit ai run "修复订单列表分页" --provider team --agent opencode --veri
 fe-kit ai providers add local-dev --type acp --command my-agent --arg=--acp
 ```
 
-直连网关只返回文本建议。显式指定 `--agent opencode` 时，使用本机 OpenCode 的工具执行编码。网关需兼容 Chat Completions，编码还需支持流式工具调用。设备配置仅保存密钥环境变量名。详见[网关和自定义注册](docs/fe-kit-cli-operation-manual.md#网关和自定义注册)。
+直连网关默认只返回文本建议。显式指定 `--agent opencode` 时，使用本机 OpenCode 的工具执行编码。网关需兼容 Chat Completions，编码还需支持流式工具调用。设备配置仅保存密钥环境变量名。详见[网关和自定义注册](docs/fe-kit-cli-operation-manual.md#网关和自定义注册)。
+
+### 预览网关建议的代码改动
+
+已注册网关后，在应用目录运行以下命令。无需安装 OpenCode。
+
+```bash
+fe-kit ai run "修复订单列表切换筛选后页码没有重置" --provider team --patch --dry-run
+fe-kit ai run "修复订单列表切换筛选后页码没有重置" --provider team --patch
+```
+
+第一条只在本地查找候选片段。第二条用空格选择片段，回车后核对源码和网关地址，确认后请求一次模型。也可以用 `--source src/pages/Orders.vue:10-45` 指定范围。CLI 在内存中校验修改并展示 diff，不写文件或执行脚本。`--yes` 单独使用不会授权发送源码。详见[补丁预览](docs/fe-kit-cli-operation-manual.md#网关补丁预览)。
+
+### 授权网关补丁写入与修复
+
+在可信 Git 项目的交互终端中，加上 `--apply` 后可以在审阅完整差异后确认写入。
+
+```bash
+fe-kit ai run "修复订单筛选没有重置页码" --provider team --patch --apply --verify auto --repair 1
+```
+
+每轮分别确认发送和写入。`--verify auto` 在写入后执行项目脚本，脚本拥有本机权限。`--repair 1` 在检查失败后最多追加一轮，经确认发送更新片段和筛选后的诊断，再审阅新的 diff。完整文件快照保存在本机 `~/.fe-kit/runs/`。按输出的 `fe-kit ai rollback <id> --dry-run` 预览恢复范围。详见[授权写入与恢复](docs/fe-kit-cli-operation-manual.md#授权写入与恢复)。
+
+### 验收组件和页面交互
+
+已有 Vitest 或 Playwright 测试的项目，可以不接模型，单独运行验收。将路径替换为项目内已有的测试文件。选择场景时，在测试标题中单独写上 `@pagination` 或 `@double-submit`。
+
+```bash
+fe-kit ai accept --component tests/orders.test.tsx --browser e2e/orders.spec.ts --scenario pagination
+fe-kit ai run "修复筛选后分页不重置" --provider team --patch --apply \
+  --component tests/orders.test.tsx --browser e2e/orders.spec.ts --scenario pagination --verify build
+```
+
+也可以只选一层，省略场景时验收指定文件。带验收参数的 ACP 或授权网关任务会先跑基线，改完再跑同一组用例。构建通过单独报告。无匹配用例、运行环境缺失或用例被改动时标为待验证。详见[前端专项验收](docs/fe-kit-cli-operation-manual.md#前端专项验收)。
 
 ### 运行一次 ACP 编码任务
 

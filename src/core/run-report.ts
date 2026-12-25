@@ -112,13 +112,7 @@ export function planCheck(root: string, project: Analysis, verify?: string | boo
     throw new Error(
       'Cannot determine package manager. Set packageManager or use a single lockfile.',
     );
-  const manifest = path.join(root, 'package.json');
-  const original = readFileSync(manifest, 'utf8');
-  function assertManifest() {
-    if (!lstatSync(manifest).isFile() || readFileSync(manifest, 'utf8') !== original)
-      throw new Error('package.json changed during this run. Review the scripts before verifying.');
-  }
-  assertManifest();
+  const assertManifest = guardManifest(root);
   const commands = scripts.map((script) => manager + ' run ' + script);
   return {
     command: commands.join(' && '),
@@ -129,34 +123,63 @@ export function planCheck(root: string, project: Analysis, verify?: string | boo
         assertManifest();
         const command = commands[index];
         log(command);
-        const child = spawn(manager, ['run', script], {
-          cwd: root,
-          detached,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
-        let tail = '';
-        const capture = (data: string) => {
-          tail = (tail + data).slice(-4096);
-        };
-        child.stdout.setEncoding('utf8').on('data', capture);
-        child.stderr.setEncoding('utf8').on('data', capture);
-        const cancel = () => {
-          void stopProcess(child);
-        };
-        signal.addEventListener('abort', cancel, { once: true });
-        try {
-          const exitCode = await new Promise<number | null>((resolve, reject) => {
-            child.once('error', reject);
-            child.once('close', resolve);
-          });
-          signal.throwIfAborted();
-          results.push({ command, exitCode, tail });
-          assertManifest();
-          if (exitCode !== 0) break;
-        } finally {
-          signal.removeEventListener('abort', cancel);
-        }
+        const result = await runScript(root, manager, script, signal);
+        results.push({ command, ...result });
+        assertManifest();
+        if (result.exitCode !== 0) break;
       }
     },
   };
+}
+
+export function guardManifest(root: string) {
+  const manifest = path.join(root, 'package.json');
+  const original = readFileSync(manifest, 'utf8');
+  function assertManifest() {
+    if (!lstatSync(manifest).isFile() || readFileSync(manifest, 'utf8') !== original)
+      throw new Error('package.json changed during this run. Review the scripts before verifying.');
+  }
+  assertManifest();
+  return assertManifest;
+}
+
+export async function runScript(
+  root: string,
+  manager: string,
+  script: string,
+  signal: AbortSignal,
+  args: string[] = [],
+  env = process.env,
+) {
+  signal.throwIfAborted();
+  const child = spawn(
+    manager,
+    ['run', script, ...(args.length && manager === 'npm' ? ['--'] : []), ...args],
+    {
+      cwd: root,
+      env,
+      detached,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
+  let tail = '';
+  const capture = (data: string) => {
+    tail = (tail + data).slice(-4096);
+  };
+  child.stdout.setEncoding('utf8').on('data', capture);
+  child.stderr.setEncoding('utf8').on('data', capture);
+  const cancel = () => {
+    void stopProcess(child);
+  };
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    const exitCode = await new Promise<number | null>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', resolve);
+    });
+    signal.throwIfAborted();
+    return { exitCode, tail };
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
 }

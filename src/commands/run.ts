@@ -1,23 +1,37 @@
 import { createInterface } from 'node:readline/promises';
 import { stripVTControlCharacters } from 'node:util';
 import type { Command } from 'commander';
+import prompts from 'prompts';
+import { selectSources, suggestSources } from '../core/patch-source.js';
+import { patchRequest, previewPatch } from '../core/patch-preview.js';
 import type { RequestPermissionRequest } from '@agentclientprotocol/sdk';
-import { analyzeProject } from '../core/analyze-project.js';
+import { analyzeProject, type Analysis } from '../core/analyze-project.js';
 import { renderContext } from '../core/project-context.js';
 import { prepareRollback, startReview } from '../core/run-review.js';
 import { changes, planCheck, repairTask, snapshot, type CheckResult } from '../core/run-report.js';
 import { askGateway, openCodeGateway, requireKey } from '../providers/gateway.js';
-import { modelSchema } from '../providers/registry.js';
+import { modelSchema, type Gateway } from '../providers/registry.js';
+import {
+  planAcceptance,
+  withAcceptance,
+  baseline,
+  type AcceptanceOptions,
+} from '../core/acceptance.js';
+import { runApprovedPatch } from './apply-patch.js';
 import { pickProvider } from './providers.js';
 import { discover, getDefaultProvider } from '../providers/discovery.js';
 import { runSession } from '../providers/session.js';
 import { getSkillById } from '../skills/catalog.js';
 import { suggestWorkflow, workflows } from '../skills/config.js';
 
-interface RunOptions {
+interface RunOptions extends AcceptanceOptions {
   provider?: string;
   model?: string;
   agent?: string;
+  patch?: boolean;
+  apply?: boolean;
+  source?: string[];
+  approveSource?: string;
   skill?: string;
   verify?: boolean | string;
   repair?: boolean | string;
@@ -73,14 +87,77 @@ function buildPrompt(task: string, context: string, skillId?: string, check?: st
   return { prompt, skill: skill?.id ?? null };
 }
 
+async function preparePatch(
+  root: string,
+  project: Analysis,
+  task: string,
+  gateway: Gateway,
+  basePrompt: string,
+  options: RunOptions,
+  interactive: boolean,
+) {
+  let specs = options.source;
+  if (!specs) {
+    const candidates = suggestSources(root, project, task);
+    if (options.dryRun) {
+      if (options.json)
+        console.log(
+          JSON.stringify({ mode: 'patch', provider: gateway.id, dryRun: true, candidates }),
+        );
+      else
+        console.log(
+          'Local suggestions. Repeat --source file:start-end to choose snippets.',
+          candidates,
+        );
+      return;
+    }
+    if (!interactive || !candidates.length)
+      throw new Error(
+        'Select --source file:start-end. Use --patch --dry-run for local suggestions.',
+      );
+    const answer = await prompts({
+      type: 'multiselect',
+      name: 'sources',
+      min: 1,
+      max: 6,
+      message: 'Select snippets to preview locally before sending',
+      choices: candidates.map((value) => ({ title: value, value })),
+    });
+    if (!answer.sources) return;
+    specs = answer.sources as string[];
+  }
+  const selection = selectSources(root, specs);
+  const patch = { ...patchRequest(gateway, basePrompt, selection), selection };
+  if (
+    !options.dryRun &&
+    (options.approveSource !== undefined || !interactive) &&
+    options.approveSource !== patch.digest
+  )
+    throw new Error(
+      'Source not approved. Inspect --dry-run and pass its exact --approve-source digest.',
+    );
+  return patch;
+}
+
 async function execute(task: string, options: RunOptions) {
   const root = process.cwd();
   if (!task.trim()) throw new Error('Provide a non-empty task.');
   const seconds = Number(options.timeout);
   if (!Number.isInteger(seconds) || seconds < 1 || seconds > 86400)
     throw new Error('Use --timeout with 1 to 86400 seconds.');
+  if (!options.patch && (options.source || options.approveSource !== undefined))
+    throw new Error('--source and --approve-source require --patch.');
   const project = await analyzeProject(root);
   const interactive = Boolean(!options.json && process.stdin.isTTY && process.stderr.isTTY);
+  if (options.apply && !options.patch) throw new Error('--apply requires --patch.');
+  if (options.apply && !options.dryRun && !interactive)
+    throw new Error(
+      '--apply requires an interactive terminal. Use --patch alone for non-interactive preview.',
+    );
+  if (options.apply && options.approveSource !== undefined)
+    throw new Error(
+      'Confirm each source request interactively with --apply. Remove --approve-source.',
+    );
   let id = options.provider ?? (await getDefaultProvider());
   if (id === undefined && interactive && !options.yes && !options.dryRun) {
     id = await pickProvider(undefined, 'Select a provider for this run only');
@@ -98,40 +175,76 @@ async function execute(task: string, options: RunOptions) {
   const gateway =
     entry?.type === 'gateway' ? { ...entry, model: options.model ?? entry.model } : undefined;
   const direct = Boolean(gateway && !options.agent);
-  if (direct && (options.verify !== undefined || options.review || options.repair !== undefined))
+  if (options.patch && !direct)
+    throw new Error('--patch requires a registered gateway without --agent.');
+  if (
+    direct &&
+    !options.apply &&
+    (options.verify !== undefined || options.review || options.repair !== undefined)
+  )
     throw new Error(
-      'Direct gateways return text only. Use --agent opencode for verification, repair or review.',
+      options.patch
+        ? '--patch is preview only. Add --apply in a trusted Git project for verification and repair.'
+        : 'Direct gateways return text only. Use --agent opencode for verification, repair or review.',
     );
   const provider = options.agent ? (await discover(false, options.agent))[0] : entry;
-  const check = planCheck(root, project, options.verify);
+  const acceptance = planAcceptance(root, project, options);
+  if (acceptance && direct && !options.apply)
+    throw new Error('Frontend acceptance requires ACP, --patch --apply or fe-kit ai accept.');
+  const verificationPlan = planCheck(root, project, options.verify);
+  const check = withAcceptance(verificationPlan, acceptance);
+  if (options.patch && options.skill !== undefined && options.skill !== 'fix-bug')
+    throw new Error('--patch currently supports only --skill fix-bug.');
   const { prompt: basePrompt, skill } = buildPrompt(
     task,
-    renderContext(project),
-    options.skill ?? suggestWorkflow(task),
-    check?.command,
+    options.patch
+      ? 'Frontend stack: ' +
+          [project.framework, project.version, project.router, ...project.testing]
+            .filter(Boolean)
+            .join(' ')
+      : renderContext(project),
+    options.patch ? 'fix-bug' : (options.skill ?? suggestWorkflow(task)),
+    verificationPlan?.command,
   );
-  const prompt = direct
-    ? 'You can only provide text advice or example code based on the supplied context. You cannot access files, edit the project or execute checks. Never claim to have done so.\n\n' +
-      basePrompt
-    : basePrompt;
   const retries = options.repair === true ? 1 : Number(options.repair ?? 0);
   if (options.repair !== undefined) {
     if (!check || !Number.isInteger(retries) || retries < 1 || retries > 3)
-      throw new Error('Use --repair with --verify [script] and 1 to 3 attempts.');
+      throw new Error('Use --repair with --verify, --component or --browser and 1 to 3 attempts.');
     if (skill === 'review-diff' || skill === 'verify-change')
       throw new Error('Cannot use --repair with a read-only workflow.');
   }
+  const patch =
+    options.patch && gateway
+      ? await preparePatch(root, project, task, gateway, basePrompt, options, interactive)
+      : undefined;
+  if (options.patch && !patch) return;
+  if (
+    options.apply &&
+    acceptance?.report.targets.some((target) =>
+      patch?.selection.some((s) => s.file === target.file),
+    )
+  )
+    throw new Error('Keep acceptance tests outside the editable patch selection.');
+  const prompt = patch
+    ? patch.prompt
+    : direct
+      ? 'You can only provide text advice or example code based on the supplied context. You cannot access files, edit the project or execute checks. Never claim to have done so.\n\n' +
+        basePrompt
+      : basePrompt;
   const plan = {
     provider: id ?? null,
-    mode: direct ? 'gateway' : 'acp',
+    mode: patch ? 'patch' : direct ? 'gateway' : 'acp',
+    ...(patch ? { sources: patch.sources, digest: patch.digest } : {}),
     ...(gateway
       ? { baseUrl: gateway.baseUrl, model: gateway.model, agent: options.agent ?? null }
       : {}),
     file: provider?.file ?? null,
     skill,
     verification: check?.command ?? null,
+    ...(acceptance ? { acceptance: acceptance.report } : {}),
     repairLimit: retries,
-    reviewRequested: Boolean(options.review),
+    reviewRequested: Boolean(options.review || options.apply),
+    ...(options.apply ? { applyRequested: true } : {}),
   };
   if (options.dryRun) {
     if (options.json) console.log(JSON.stringify({ ...plan, dryRun: true, prompt }));
@@ -163,6 +276,7 @@ async function execute(task: string, options: RunOptions) {
   let review: ReturnType<ReturnType<typeof startReview>> | null = null;
   const attempts: { checks: CheckResult[]; sessionId?: string }[] = [];
   let verification: CheckResult | undefined;
+  let proposal: ReturnType<typeof previewPatch> | undefined;
   let output = '';
   let outputBytes = 0;
   let failure: string | undefined;
@@ -174,20 +288,71 @@ async function execute(task: string, options: RunOptions) {
         '· model',
         gateway.model,
         '· mode',
-        options.agent ?? 'text only',
+        options.apply
+          ? 'interactive patch'
+          : patch
+            ? 'patch preview'
+            : (options.agent ?? 'text only'),
       );
     if (direct && gateway) {
-      if (
+      if (patch && options.apply) {
+        timer = setTimeout(
+          () => controller.abort(new Error('Run timed out after ' + seconds + 's.')),
+          seconds * 1000,
+        );
+        return await runApprovedPatch({
+          root,
+          gateway,
+          selection: patch.selection,
+          basePrompt,
+          acceptance,
+          check,
+          retries,
+          signal: controller.signal,
+          confirm,
+          log: (message) => console.error(plain(message)),
+        });
+      }
+      if (patch && options.approveSource === undefined) {
+        for (const { file, start, end, text } of patch.selection)
+          console.error('--- ' + file + ':' + start + '-' + end + ' ---\n' + text);
+        if (
+          !(await confirm(
+            'Send these snippets, task, stack and fix-bug Skill to ' +
+              gateway.baseUrl +
+              ' (' +
+              gateway.model +
+              ') for preview only?',
+            controller.signal,
+          ))
+        )
+          return;
+      } else if (
         !options.yes &&
-        !(await confirm('Send task, project map and Skill to this gateway?', controller.signal))
+        !(await confirm(
+          patch
+            ? 'Send approved patch request?'
+            : 'Send task, project map and Skill to this gateway?',
+          controller.signal,
+        ))
       )
         return;
       timer = setTimeout(
         () => controller.abort(new Error('Run timed out after ' + seconds + 's.')),
         seconds * 1000,
       );
-      output = plain(await askGateway(gateway, prompt, controller.signal));
-      if (!options.json) console.log(output);
+      const reply = await askGateway(gateway, prompt, controller.signal);
+      if (patch) {
+        proposal = previewPatch(root, patch.selection, reply);
+        if (!options.json) {
+          for (const edit of proposal.edits) console.error(edit.file, plain(edit.reason));
+          console.log(plain(proposal.diff));
+          console.error('Preview only. No files changed or checks run.');
+        }
+      } else {
+        output = plain(reply);
+        if (!options.json) console.log(output);
+      }
     } else {
       if (!provider?.file || !provider.args) throw new Error('Missing ACP command.');
       const bridge = gateway ? openCodeGateway(gateway) : undefined;
@@ -200,6 +365,11 @@ async function execute(task: string, options: RunOptions) {
           '· check',
           check?.command ?? 'none',
         );
+        if (acceptance)
+          console.error(
+            'Run these local tests before the agent and after each change with your environment and permissions:',
+            acceptance.command,
+          );
         if (retries)
           console.error(
             'Up to',
@@ -232,6 +402,10 @@ async function execute(task: string, options: RunOptions) {
         () => controller.abort(new Error('Run timed out after ' + seconds + 's.')),
         seconds * 1000,
       );
+      if (acceptance)
+        await baseline(acceptance, controller.signal, (line) => {
+          if (!options.json) console.error(plain(line));
+        });
       let nextPrompt = prompt;
       for (let turn = 0; turn <= retries; turn++) {
         controller.signal.throwIfAborted();
@@ -279,7 +453,8 @@ async function execute(task: string, options: RunOptions) {
         if (!check) break;
         try {
           await check.run(controller.signal, checks, (command) => {
-            if (!options.json) console.error('Running', command);
+            if (!options.json)
+              console.error(acceptance ? plain(command) : 'Running ' + plain(command));
           });
         } finally {
           verification = checks.at(-1);
@@ -295,7 +470,7 @@ async function execute(task: string, options: RunOptions) {
           repairTask(task, verification),
           renderContext(project),
           options.skill === 'none' ? 'none' : 'fix-bug',
-          check.command,
+          verificationPlan?.command,
         ).prompt;
         if (options.json) output += '\n';
         else console.error('Repair', turn + 1, 'of', retries);
@@ -326,6 +501,7 @@ async function execute(task: string, options: RunOptions) {
       JSON.stringify({
         ...plan,
         ...session,
+        ...(proposal ? { proposal } : {}),
         output,
         changes: changed,
         check: verification ? { exitCode: verification.exitCode, tail: verification.tail } : null,
@@ -355,6 +531,8 @@ async function execute(task: string, options: RunOptions) {
       if (review.rollbackId)
         console.error('Preview rollback: fe-kit ai rollback', review.rollbackId, '--dry-run');
     }
+    if (acceptance && !options.apply)
+      console.error('Acceptance:', acceptance.report.status, acceptance.report.regression);
     if (failure) console.error(failure);
   }
   if (failure) process.exitCode = 1;
@@ -399,12 +577,84 @@ async function rollback(id: string, options: RollbackOptions) {
   else if (!options.dryRun) console.error('Restored', preview.files.length, 'files.');
 }
 
+function acceptanceFlags(command: Command) {
+  return command
+    .option('--component <file>', 'Check a specific Vitest component test file')
+    .option('--browser <file>', 'Check a specific Playwright interaction test file')
+    .option('--scenario <id>', 'Select @pagination or @double-submit cases and manual checklist');
+}
+
+async function accept(options: AcceptanceOptions & RollbackOptions & { timeout: string }) {
+  const root = process.cwd();
+  const plan = planAcceptance(root, await analyzeProject(root), options);
+  if (!plan) throw new Error('Select --component, --browser or --scenario.');
+  const seconds = Number(options.timeout);
+  if (!Number.isInteger(seconds) || seconds < 1 || seconds > 86400)
+    throw new Error('Use --timeout with 1 to 86400 seconds.');
+  const log = (line: string) => {
+    if (!options.json) console.error(plain(line));
+  };
+  log(plan.command);
+  if (options.dryRun) {
+    if (options.json) console.log(JSON.stringify({ dryRun: true, acceptance: plan.report }));
+    else log(plan.report.manual.join('\n'));
+    return;
+  }
+  if (!options.yes && plan.report.targets.some((t) => t.command)) {
+    if (options.json || !process.stdin.isTTY || !process.stderr.isTTY)
+      throw new Error('Use --yes to run local test scripts.');
+    if (
+      !(await confirm(
+        'Run local tests with your environment and permissions, including any configured web server?',
+      ))
+    )
+      return;
+  }
+  const controller = new AbortController();
+  const cancel = () => controller.abort(new Error('Acceptance cancelled.'));
+  const timer = setTimeout(
+    () => controller.abort(new Error('Acceptance timed out.')),
+    seconds * 1000,
+  );
+  process.once('SIGINT', cancel);
+  process.once('SIGTERM', cancel);
+  try {
+    await plan.run('current', controller.signal, log);
+    const ok = plan.report.status === 'passed';
+    if (options.json) console.log(JSON.stringify({ ok, acceptance: plan.report }));
+    if (!ok) process.exitCode = 1;
+  } finally {
+    clearTimeout(timer);
+    process.removeListener('SIGINT', cancel);
+    process.removeListener('SIGTERM', cancel);
+  }
+}
+
 export function registerRun(ai: Command) {
-  ai.command('run <task>')
+  acceptanceFlags(ai.command('accept'))
+    .description('Run local frontend acceptance without a provider')
+    .option('--timeout <seconds>', 'Shared time limit for local tests', '600')
+    .option('--dry-run', 'Show planned tests and manual checks without executing them')
+    .option('--yes', 'Approve running the selected local project tests')
+    .option('--json', 'Print the acceptance report as JSON')
+    .action((options) => reportJsonErrors(options.json, () => accept(options)));
+
+  acceptanceFlags(ai.command('run <task>'))
     .description('Run a frontend task with a trusted ACP agent or model gateway')
     .option('--provider <id>', 'Override the device provider for this run')
     .option('--model <id>', 'Override the gateway model for this run')
     .option('--agent <id>', 'Use opencode for gateway coding instead of text-only advice')
+    .option('--patch', 'Propose a direct gateway fix-bug patch (preview by default)')
+    .option('--apply', 'Interactively approve --patch writes in Git and save rollback records')
+    .option(
+      '--source <file[:start-end]>',
+      'Select source lines for --patch (repeatable)',
+      (value: string, previous: string[] = []) => [...previous, value],
+    )
+    .option(
+      '--approve-source <digest>',
+      'Approve the exact --patch --dry-run request for non-interactive use',
+    )
     .option('--skill <id>', 'Choose a built-in Skill or none (auto: ' + workflows.join(', ') + ')')
     .option(
       '--verify [script]',
@@ -417,7 +667,7 @@ export function registerRun(ai: Command) {
     .option('--review', 'Show a local diff and save reviewed source changes for rollback')
     .option('--timeout <seconds>', 'Shared time limit for all sessions and checks', '600')
     .option('--dry-run', 'Preview the exact prompt without starting an agent or running scripts')
-    .option('--yes', 'Confirm sending the task, without granting tool permissions')
+    .option('--yes', 'Confirm the task only, without granting source or tool permissions')
     .option('--json', 'Emit a single result, deny interactive permission requests')
     .action((task: string, options: RunOptions) =>
       reportJsonErrors(options.json, () => execute(task, options)),
